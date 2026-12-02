@@ -95,8 +95,12 @@ func _ready() -> void:
 		"2099年、ネオンの街ネオ・キバラ。運び屋として街を駆け、仕事をこなしてエディ（€$）を稼げ。\n\n移動: WASD / 左スティック　視点: マウス / 右ドラッグ\nダッシュ: Shift　ジャンプ: Space　調べる・乗る: F / ACT\n車の運転: 乗って W/S・A/D　全体マップ: M\n飛行: 車で R / FLYボタン切替、GAS/BRK（W/S）で前後、左スティック上下（Space/Shift）で昇降\nパルクール: 空中で壁に向かってジャンプで壁登り、空中でもう一度ジャンプで二段ジャンプ\n\nJOBキオスクで仕事を受けよう。ハッキングと事故は警察ドローンを呼ぶ。\n\n3Dモデル: SKY T 021 by AL3K / Apartment by Jungle Jim / Milk&Peach by Malilynn / Hotel by IQINSO / Tower by Ayman.Ibrahim / Hovercar by Lionsharp Studios (CC BY-SA) / Sci-fi car by Boberemn / Flying car by Mitya Petrov / Vending by samborn & thekillinggmoon / 主人公 Cyberpunk character by 4d_Bob（いずれも CC BY、Sketchfab）",
 		"スタート")
 
+var _world_environment: WorldEnvironment
+var _street_environment: Environment
+var _casino_environment: Environment
+
 func _build_environment() -> void:
-	var we := WorldEnvironment.new()
+	_world_environment = WorldEnvironment.new()
 	var env := Environment.new()
 	# Graded night sky with a city-glow horizon (a flat BG colour read
 	# as a black void above the rooftops).
@@ -151,8 +155,17 @@ func _build_environment() -> void:
 	env.glow_intensity = 0.55
 	env.glow_strength = 0.9
 	env.glow_bloom = 0.08
-	we.environment = env
-	add_child(we)
+	_street_environment = env
+	_casino_environment = env.duplicate() as Environment
+	_casino_environment.background_mode = Environment.BG_COLOR
+	_casino_environment.background_color = Color(0.04, 0.025, 0.05)
+	_casino_environment.fog_enabled = false
+	_casino_environment.ambient_light_color = Color(1.0, 0.88, 0.78)
+	_casino_environment.ambient_light_energy = 0.8
+	_casino_environment.adjustment_contrast = 1.03
+	_casino_environment.glow_bloom = 0.0
+	_world_environment.environment = _street_environment
+	add_child(_world_environment)
 	var moon := DirectionalLight3D.new()
 	moon.rotation_degrees = Vector3(-42, 35, 0)
 	moon.light_color = Color(0.55, 0.68, 0.85)
@@ -561,11 +574,13 @@ func _enter_shop(i: int) -> void:
 		(player as CharacterBody3D).velocity = Vector3.ZERO
 	player.call("set_camera_dist", float(s.get("cam_dist", 1.7)))
 	if String(s["kind"]) == "casino":
+		_world_environment.environment = _casino_environment
 		hud.call("toast", "CASINO NEON PEARL — まずキャッシャーでチップを買おう")
 	else:
 		hud.call("toast", "%s — カウンターで買い物、出口で出る" % String(s["name"]))
 
 func _exit_shop() -> void:
+	_world_environment.environment = _street_environment
 	var s: Dictionary = (city.get("shop_sites") as Array)[in_shop]
 	in_shop = -1
 	player.global_position = s["door_pos"]
@@ -730,6 +745,7 @@ func add_wanted(n: int) -> void:
 		_escape_t = 0.0
 
 func _die() -> void:
+	_world_environment.environment = _street_environment
 	if casino_ui != null:
 		casino_ui.call("force_leave")
 	in_shop = -1

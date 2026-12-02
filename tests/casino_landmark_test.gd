@@ -92,9 +92,13 @@ func _run() -> void:
 	main.player.global_position = door
 	main.interact()
 	_ok(main.in_shop == site_index, "ACT enters existing casino interior")
+	_ok(main._world_environment.environment == main._casino_environment and not main._casino_environment.fog_enabled,
+		"casino uses dedicated indoor lighting without street fog")
 	main.player.global_position = site["exit_pos"]
 	main.interact()
 	_ok(main.in_shop == -1 and main.player.global_position.distance_to(door) < 0.1, "exit returns to accessible doorway")
+	_ok(main._world_environment.environment == main._street_environment,
+		"casino exit restores the street environment")
 	for attempt in range(3):
 		main.player.global_position = site["auto_entry_pos"]
 		main._casino_passages(0.1)

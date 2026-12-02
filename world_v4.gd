@@ -2727,19 +2727,33 @@ const CasinoExterior := preload("res://casino/casino_exterior.gd")
 const CASINO_DOOR := Vector2(28.0, 35.5)
 const CASINO_FACE := Vector2(0.0, -1.0)
 
+func _casino_repeated_boxes(size: Vector3, positions: Array[Vector3], material: Material) -> void:
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	mesh.material = material
+	var batch := MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.mesh = mesh
+	batch.instance_count = positions.size()
+	for i in positions.size():
+		batch.set_instance_transform(i, Transform3D(Basis.IDENTITY, positions[i]))
+	var instance := MultiMeshInstance3D.new()
+	instance.multimesh = batch
+	add_child(instance)
+
 func _build_casino() -> void:
 	var C := Vector3(CASINO_DOOR.x, -60.0, CASINO_DOOR.y)
 	var gy: float = _terrain_height(CASINO_DOOR.x, CASINO_DOOR.y)
 	# --- materials ---
-	var wall_mat := _mat(Color(0.21, 0.12, 0.31), 0.0, 0.9)        # deep plum
+	var wall_mat := _mat(Color(0.23, 0.105, 0.17), 0.0, 0.83)        # deep plum
 	var wall2_mat := _mat(Color(0.15, 0.09, 0.22), 0.0, 0.95)
-	var gold_mat := _mat(Color(0.83, 0.62, 0.25), 0.25, 0.35)
-	gold_mat.metallic = 0.85
+	var gold_mat := _mat(Color(0.86, 0.62, 0.29), 0.12, 0.36)
+	gold_mat.metallic = 0.47
 	gold_mat.metallic_specular = 0.7
 	var pink_glow := _mat(Color(1.0, 0.25, 0.65), 1.5, 0.5)
 	var cyan_glow := _mat(Color(0.3, 0.9, 1.0), 1.3, 0.5)
 	var dark_mat := _mat(Color(0.04, 0.03, 0.06), 0.0, 0.95)
-	var ceil_mat := _mat(Color(0.07, 0.05, 0.10), 0.0, 0.9)
+	var ceil_mat := _mat(Color(0.23, 0.16, 0.19), 0.0, 0.8)
 	var lamp_mat := _mat(Color(1.0, 0.9, 0.7), 1.9, 0.4)
 	var glass_mat := StandardMaterial3D.new()
 	glass_mat.albedo_color = Color(0.55, 0.75, 0.9, 0.16)
@@ -2749,13 +2763,13 @@ func _build_casino() -> void:
 	var carpet_tex: Texture2D = TextureLoader.load_tex(
 		"res://assets/textures/casino_carpet.jpg", "res://assets/texture_data/casino_carpet.tres")
 	var carpet_mat := StandardMaterial3D.new()
-	carpet_mat.albedo_color = Color(1.3, 1.22, 1.4)
+	carpet_mat.albedo_color = Color(1.34, 1.21, 1.3)
 	carpet_mat.roughness = 0.96
 	if carpet_tex != null:
 		carpet_mat.albedo_texture = carpet_tex
 		carpet_mat.uv1_triplanar = true
 		carpet_mat.uv1_scale = Vector3(0.16, 0.16, 0.16)
-	var pit_mat := _mat(Color(0.17, 0.09, 0.25), 0.0, 0.95)
+	var pit_mat := _mat(Color(0.31, 0.12, 0.2), 0.0, 0.95)
 	# local -> world helper (interior local origin = C, x east, z south)
 	var L := func(lx: float, ly: float, lz: float) -> Vector3:
 		return C + Vector3(lx, ly, lz)
@@ -2781,12 +2795,42 @@ func _build_casino() -> void:
 			_box(self, Vector3(0.3, 5.6, 0.1), L.call(float(wx), 3.4, wz), _mat(Color(0.9, 0.3, 0.6), 0.9, 0.5))
 	for wx2 in [-43.75, 43.75]:
 		_box(self, Vector3(0.1, 0.22, 57.6), L.call(wx2, 3.1, 0), gold_mat)
-	# ceiling light panels + cornice glow
-	for cx in range(-36, 37, 12):
-		for cz in [-18.0, 0.0, 18.0]:
-			_box(self, Vector3(4.2, 0.08, 1.6), L.call(float(cx), 7.96, cz), lamp_mat)
-	_box(self, Vector3(87.0, 0.15, 0.15), L.call(0, 7.4, -28.6), gold_mat)
-	_box(self, Vector3(87.0, 0.15, 0.15), L.call(0, 7.4, 28.6), gold_mat)
+	# Stone thresholds, brass bands and a carpet runner anchor the entrance.
+	var stone := _mat(Color(0.59, 0.47, 0.39), 0.0, 0.34)
+	var runner := _mat(Color(0.32, 0.115, 0.18), 0.0, 0.94)
+	_box(self, Vector3(87.0, 0.025, 4.3), L.call(0, 0.014, 25.9), stone)
+	_box(self, Vector3(8.0, 0.035, 12.6), L.call(0, 0.021, 20.85), runner)
+	for x in [-4.02, 4.02]:
+		_box(self, Vector3(0.08, 0.04, 12.6), L.call(x, 0.024, 20.85), gold_mat)
+	for z in [-15.15, 15.15]:
+		_box(self, Vector3(65.0, 0.028, 0.12), L.call(-4, 0.022, z), gold_mat)
+	# Recessed framing catches the warm light and divides the ceiling into bays.
+	var coffer := _mat(Color(0.35, 0.25, 0.21), 0.0, 0.8)
+	var ivory := _mat(Color(0.57, 0.48, 0.38), 0.0, 0.78)
+	var ceiling_bays: Array[Vector3] = []
+	for cx in range(-30, 31, 15):
+		for cz in [-17.0, 0.0, 17.0]:
+			ceiling_bays.append(L.call(float(cx), 0.0, cz))
+	for layer in [
+		[Vector3(13.8, 0.2, 15.2), 7.84, coffer],
+		[Vector3(12.9, 0.10, 14.25), 7.73, gold_mat],
+		[Vector3(12.5, 0.06, 13.85), 7.67, ivory],
+		[Vector3(4.7, 0.055, 0.7), 7.62, lamp_mat],
+	]:
+		var positions: Array[Vector3] = []
+		for bay in ceiling_bays:
+			positions.append(bay + Vector3.UP * float(layer[1]))
+		_casino_repeated_boxes(layer[0], positions, layer[2])
+	for z in [-28.6, 28.6]:
+		_box(self, Vector3(87.0, 0.15, 0.15), L.call(0, 7.4, z), gold_mat)
+	# Upholstered wall panels visibly break up the perimeter without obstructing paths.
+	var velvet := _mat(Color(0.33, 0.12, 0.22), 0.0, 0.94)
+	var wall_panels: Array[Vector3] = []
+	for z in [-28.65, 28.65]:
+		for x in [-40.0, -32.0, -24.0, 8.0, 16.0, 32.0, 40.0]:
+			wall_panels.append(L.call(x, 1.55, z))
+	_casino_repeated_boxes(Vector3(6.1, 2.35, 0.14), wall_panels, gold_mat)
+	_casino_repeated_boxes(Vector3(5.9, 2.15, 0.20), wall_panels, velvet)
 	# gold columns x6
 	for cp in [[-36.0, -2.0], [-36.0, 20.0], [20.0, 16.0], [33.0, 2.0], [18.0, -20.0], [-2.0, -20.0]]:
 		var col := MeshInstance3D.new()
@@ -2803,10 +2847,10 @@ func _build_casino() -> void:
 	# interior lighting: a few warm omnis (plan §8: keep them few)
 	for lp in [[0.0, 22.0], [0.0, -1.0], [-20.0, 0.0], [10.0, -24.0], [33.0, -20.0], [-25.0, -21.0], [-34.0, 16.0], [34.0, 16.0]]:
 		var omni := OmniLight3D.new()
-		omni.position = L.call(lp[0], 6.4, lp[1])
-		omni.light_color = Color(1.0, 0.85, 0.66)
-		omni.light_energy = 2.4
-		omni.omni_range = 21.0
+		omni.position = L.call(lp[0], 4.8, lp[1])
+		omni.light_color = Color(1.0, 0.87, 0.72)
+		omni.light_energy = 2.9
+		omni.omni_range = 19.0
 		omni.shadow_enabled = false
 		add_child(omni)
 	# Exit doors open toward side pockets as the player approaches.

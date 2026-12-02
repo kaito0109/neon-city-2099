@@ -1198,3 +1198,8 @@ the existing export/build flow and avoids duplicate names on future retries.
 - The Godot 4.6.3 casino integration projects a pointer press onto the
   printed 7, checks that the bet is placed and the scrolling grid is
   absent, and checks the ball direction, pocket and payout.
+
+### CASINO NEON PEARL — 内装照明と仕上げ
+
+- 入店時は屋外の霧を解除し、カジノ専用の暖色環境光と低い位置の照明で通路・人物・卓を照らす。退店・復活時に屋外環境へ戻す。
+- 真鍮の縁取りがある格天井、石材の入口、赤紫の絨毯、布張りの壁面パネルを追加。繰り返す天井と壁の部材を材質ごとに描画し、動的な照明は従来と同じ8灯とする。
