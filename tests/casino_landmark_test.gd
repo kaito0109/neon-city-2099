@@ -135,5 +135,39 @@ func _run() -> void:
 			print("SHOT ", path)
 	main.queue_free()
 	await _wait_frames(2)
+	var floors: Array = site["lift_floors"]
+	main.player.global_position = floors[0]["arrival"]
+	main.interact()
+	await process_frame
+	var focused := root.gui_get_focus_owner() as Button
+	_ok(focused != null and "ゲームフロア" in focused.text and not main.player.input_enabled,
+		"lobby elevator focuses the first available floor for a controller")
+	if focused != null:
+		focused.pressed.emit()
+	await _wait_frames(110)
+	_ok(main.in_shop == site_index and main.player.input_enabled
+		and main.player.global_position.distance_to(floors[1]["arrival"]) < 0.75,
+		"floor button rides from lobby to gaming floor and regains movement")
+	main.interact()
+	main._travel_lift(2)
+	await _wait_frames(110)
+	_ok(main.in_shop == -1 and main._world_environment.environment == main._street_environment
+		and main.player.global_position.distance_to(floors[2]["arrival"]) < 0.75,
+		"roof trip restores outdoor lighting and lands on the terrace")
+	var roof_target: Vector3 = site["roof_delivery"]
+	main.mission = "rooftop"
+	main.mission_stage = "go"
+	main.mission_target_pos = roof_target
+	var balance: int = main.money
+	main.player.global_position = roof_target
+	main._update_mission(0.0)
+	_ok(main.mission == "" and main.money == balance + 180, "roof terrace completes rooftop delivery")
+	main.player.global_position = floors[2]["arrival"]
+	main.interact()
+	main._travel_lift(0)
+	await _wait_frames(110)
+	_ok(main.in_shop == -1 and main.player.input_enabled
+		and main.player.global_position.distance_to(floors[0]["arrival"]) < 0.75,
+		"roof lift returns to the same lobby landing")
 	print("CASINO_LANDMARK_DONE fails=", fails)
 	quit(1 if fails else 0)

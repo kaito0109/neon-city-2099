@@ -2741,6 +2741,23 @@ func _casino_repeated_boxes(size: Vector3, positions: Array[Vector3], material: 
 	instance.multimesh = batch
 	add_child(instance)
 
+func _build_lift_landing(at: Vector3, floor_name: String, metal: Material, signal_mat: Material) -> Dictionary:
+	var landing := Node3D.new()
+	landing.position = at
+	add_child(landing)
+	var backing := _mat(Color(0.095, 0.085, 0.11), 0.06)
+	_box(landing, Vector3(3.1, 3.0, 0.18), Vector3(0, 1.5, 1.45), backing, true)
+	_box(landing, Vector3(3.3, 0.18, 1.65), Vector3(0, 2.95, 0.72), metal)
+	for side in [-1.0, 1.0]:
+		_box(landing, Vector3(0.22, 3.0, 1.65), Vector3(side * 1.47, 1.5, 0.72), metal, true)
+		_box(landing, Vector3(0.10, 0.33, 0.18), Vector3(side * 1.55, 1.2, -0.16), signal_mat)
+	var leaves: Array[Node3D] = []
+	for side in [-1.0, 1.0]:
+		leaves.append(_box(landing, Vector3(1.29, 2.78, 0.13), Vector3(side * 0.65, 1.4, 0), metal))
+	var sign := _label3d(floor_name, Vector3(0, 3.15, -0.12), 55, Color(1.0, 0.82, 0.5), landing)
+	sign.rotation.y = PI
+	return {"doors": leaves, "arrival": landing.to_global(Vector3(0, 0.35, -1.75))}
+
 func _build_casino() -> void:
 	var C := Vector3(CASINO_DOOR.x, -60.0, CASINO_DOOR.y)
 	var gy: float = _terrain_height(CASINO_DOOR.x, CASINO_DOOR.y)
@@ -3079,6 +3096,20 @@ func _build_casino() -> void:
 	if server != null:
 		patrol_defs.append({"node": server, "speed": 1.3, "points": [
 			L.call(-20, 0, 12), L.call(8, 0, 12), L.call(8, 0, -12), L.call(-20, 0, -12)]})
+	# Terrace occupies the low podium roof, ahead of the hotel towers.
+	var terrace := exterior.to_global(Vector3(11.25, 10.1, 4.5))
+	_box(self, Vector3(12.0, 0.2, 8.5), terrace, stone, true)
+	for side in [-1.0, 1.0]:
+		_box(self, Vector3(0.2, 1.05, 8.5), terrace + Vector3(side * 5.94, 0.62, 0), gold_mat, true)
+		_box(self, Vector3(12.0, 1.05, 0.2), terrace + Vector3(0, 0.62, side * 4.18), gold_mat, true)
+	var lift_floors := [
+		_build_lift_landing(exterior.to_global(Vector3(6, 0, -3.9)), "1F  LOBBY", gold_mat, cyan_glow),
+		_build_lift_landing(L.call(11.0, 0, 22.0), "B1  GAMING FLOOR", gold_mat, cyan_glow),
+		_build_lift_landing(terrace + Vector3(0.8, 0.10, 2.5), "RF  ROOF TERRACE", gold_mat, cyan_glow),
+	]
+	var roof_delivery := terrace + Vector3(-4.25, 0.14, -2.6)
+	var delivery_sign := _label3d("DELIVERIES", roof_delivery + Vector3(0, 1.0, 0), 36, Color(0.55, 0.95, 1), self)
+	delivery_sign.rotation.y = PI
 	# --- register the site ---
 	shop_sites.append({
 		"name": "カジノ NEON PEARL", "kind": "casino",
@@ -3089,6 +3120,8 @@ func _build_casino() -> void:
 		"auto_exit_pos": L.call(0, 0, 28.1),
 		"auto_entry_pos": exterior.to_global(Vector3(0, 0, 7.25)),
 		"exit_doors": exit_doors,
+		"lift_floors": lift_floors,
+		"roof_delivery": roof_delivery,
 		"counter_pos": L.call(24, 0, 26.2),
 		"cam_dist": 3.4,
 		"buys": buys,

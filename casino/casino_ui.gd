@@ -228,7 +228,38 @@ func _open_panel(title: String, min_size: Vector2, scrollable: bool = false) -> 
 	head.add_child(bal)
 	vb.add_child(head)
 	_root.add_child(pc)
+	_focus_panel.call_deferred(pc)
 	return vb
+
+func open_lift_menu(current: int, choose: Callable, cancel: Callable) -> void:
+	var vb := _open_panel("NEON PEARL エレベーター", Vector2(510, 295))
+	vb.get_child(0).get_node("BalLabel").hide()
+	var labels := ["1F  地上ロビー", "B1  ゲームフロア", "RF  屋上テラス"]
+	for floor_index in range(labels.size()):
+		var on_floor := floor_index == current
+		var button := _mk_button(labels[floor_index] + ("  ●" if on_floor else ""), GOLD)
+		button.disabled = on_floor
+		button.pressed.connect(choose.bind(floor_index))
+		vb.add_child(button)
+	var back := _mk_button("閉じる", CpUi.CYAN)
+	back.pressed.connect(cancel)
+	vb.add_child(back)
+
+func show_lift_travel() -> void:
+	var vb := _open_panel("エレベーター", Vector2(440, 145))
+	vb.get_child(0).get_node("BalLabel").hide()
+	vb.add_child(_mk_label("移動中…", 24, GOLD))
+
+func close_lift() -> void:
+	_close_panel()
+
+func _focus_panel(panel: Control) -> void:
+	if not is_instance_valid(panel) or panel.get_parent() != _root:
+		return
+	for node in panel.find_children("*", "BaseButton", true, false):
+		if node.is_visible_in_tree() and not node.disabled:
+			node.grab_focus()
+			return
 
 func _refresh_bal(vb: Node) -> void:
 	var bal: Label = vb.get_parent().find_child("BalLabel", true, false) as Label

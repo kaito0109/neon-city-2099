@@ -452,9 +452,90 @@ func _try_fullscreen_landscape() -> void:
 
 # --- Interaction ---
 
+var _lift_site := -1
+var _lift_origin := -1
+var _lift_trip: Tween
+var _lift_arrival_doors: Array = []
+
+func _near_lift(point: Vector3) -> Vector2i:
+	for index in city.shop_sites.size():
+		var site: Dictionary = city.shop_sites[index]
+		if not site.has("lift_floors"):
+			continue
+		for floor_index in site["lift_floors"].size():
+			if (floor_index == 1 and in_shop != index) or (floor_index != 1 and in_shop >= 0):
+				continue
+			if point.distance_to(site["lift_floors"][floor_index]["arrival"]) < 2.15:
+				return Vector2i(index, floor_index)
+	return Vector2i(-1, -1)
+
+func _set_lift_doors(doors: Array, opened: bool, motion: Tween = null) -> void:
+	for i in doors.size():
+		var door: Node3D = doors[i]
+		var x := (-1.0 if i == 0 else 1.0) * (1.35 if opened else 0.65)
+		if motion != null:
+			motion.parallel().tween_property(door, "position:x", x, 0.3)
+		else:
+			door.position.x = x
+
+func _open_lift(location: Vector2i) -> void:
+	_lift_site = location.x
+	_lift_origin = location.y
+	player.input_enabled = false
+	player.velocity = Vector3.ZERO
+	_set_lift_doors(city.shop_sites[_lift_site]["lift_floors"][_lift_origin]["doors"], true)
+	casino_ui.open_lift_menu(_lift_origin, _travel_lift, _cancel_lift)
+
+func _cancel_lift() -> void:
+	if _lift_trip != null:
+		_lift_trip.kill()
+		_lift_trip = null
+	if _lift_site >= 0:
+		_set_lift_doors(city.shop_sites[_lift_site]["lift_floors"][_lift_origin]["doors"], false)
+		casino_ui.close_lift()
+		player.input_enabled = true
+	_lift_site = -1
+	if not _lift_arrival_doors.is_empty():
+		_set_lift_doors(_lift_arrival_doors, false)
+		_lift_arrival_doors = []
+
+func _travel_lift(destination: int) -> void:
+	if _lift_site < 0 or _lift_trip != null or destination == _lift_origin:
+		return
+	var site: Dictionary = city.shop_sites[_lift_site]
+	casino_ui.show_lift_travel()
+	_lift_trip = create_tween()
+	_set_lift_doors(site["lift_floors"][_lift_origin]["doors"], false, _lift_trip)
+	_lift_trip.tween_interval(0.55)
+	_lift_trip.tween_callback(_arrive_lift.bind(destination))
+
+func _arrive_lift(destination: int) -> void:
+	var site: Dictionary = city.shop_sites[_lift_site]
+	if destination == 1:
+		_enter_shop(_lift_site)
+	elif in_shop == _lift_site:
+		_exit_shop()
+	var floor_data: Dictionary = site["lift_floors"][destination]
+	player.global_position = floor_data["arrival"]
+	player.velocity = Vector3.ZERO
+	player.face_passage(0.0)
+	_lift_arrival_doors = floor_data["doors"]
+	var arrival := create_tween()
+	_set_lift_doors(_lift_arrival_doors, true, arrival)
+	arrival.tween_interval(0.4)
+	arrival.tween_callback(_cancel_lift)
+	_lift_trip = arrival
+
 func interact() -> void:
 	if not started or bool(player.get("dead")):
 		return
+	if _lift_site >= 0:
+		return
+	if player.in_car == null and not casino_ui.has_open_panel():
+		var lift := _near_lift(player.global_position)
+		if lift.x >= 0:
+			_open_lift(lift)
+			return
 	if in_shop >= 0:
 		_shop_interact()
 		return
@@ -713,15 +794,11 @@ func _assign_mission() -> void:
 		hud.call("show_center_message", "仕事: 買い物代行 — 薬局で医療キットを買って届けろ")
 	elif mission == "rooftop":
 		mission_stage = "go"
-		var spots: Array = city.get("poi_pickups")
-		var tops: Array = []
-		for sp in spots:
-			if (sp as Vector3).y > 3.0:
-				tops.append(sp)
-		if tops.is_empty():
-			tops = spots
-		mission_target_pos = tops[_rng.randi() % tops.size()]
-		hud.call("show_center_message", "仕事: 屋上配達 — 屋上の目印へ荷物を運べ")
+		for site in city.shop_sites:
+			if site.has("roof_delivery"):
+				mission_target_pos = site["roof_delivery"]
+				break
+		hud.call("show_center_message", "仕事: NEON PEARLのRFへ配達。地上ロビーのエレベーターを使おう")
 
 func _complete_mission(reward: int, label: String) -> void:
 	money += reward
@@ -745,6 +822,7 @@ func add_wanted(n: int) -> void:
 		_escape_t = 0.0
 
 func _die() -> void:
+	_cancel_lift()
 	_world_environment.environment = _street_environment
 	if casino_ui != null:
 		casino_ui.call("force_leave")
@@ -837,7 +915,7 @@ func _process(delta: float) -> void:
 	if mission_target_pos != null:
 		_marker.visible = true
 		_marker.global_position = mission_target_pos
-		_marker.position.y = 0.3 + sin(Time.get_ticks_msec() * 0.004) * 0.15
+		_marker.position.y += 0.3 + sin(Time.get_ticks_msec() * 0.004) * 0.15
 		_gate_ring.global_position = (mission_target_pos as Vector3) + Vector3(0, 3.2, 0)
 		_chip.rotation.y += delta * 2.0
 	else:
@@ -910,7 +988,7 @@ func _update_mission(delta: float) -> void:
 				_sync_item_hud()
 				_complete_mission(260, "買い物代行")
 	elif mission == "rooftop":
-		hud.call("set_mission", "仕事: 屋上配達 — 屋上の目印まで %dm" % int(dist))
+		hud.call("set_mission", "仕事: 屋上配達 — NEON PEARL RFまで %dm" % int(dist))
 		if dist < 3.4:
 			_complete_mission(180, "屋上配達")
 	elif mission == "race":
@@ -984,8 +1062,13 @@ func _update_wanted(delta: float) -> void:
 
 func _update_prompts() -> void:
 	var text: String = ""
+	if _lift_site >= 0:
+		hud.call("set_prompt", "")
+		return
 	if player.get("in_car") != null:
 		text = "F / ACT: 降車"
+	elif not casino_ui.has_open_panel() and _near_lift(player.global_position).x >= 0:
+		text = "F / ACT: エレベーター"
 	else:
 		var p: Vector3 = player.global_position
 		if in_shop >= 0:
