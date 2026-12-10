@@ -1647,53 +1647,97 @@ func _poker_player_act(act: String, amt: int = 0) -> void:
 		return
 	_render_poker()
 
+func _poker_card_group(title: String, cards: Array, slots: int) -> VBoxContainer:
+	var group := VBoxContainer.new()
+	group.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	group.add_child(_mk_label(title, 21, CpUi.CYAN))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	group.add_child(row)
+	for i in range(slots):
+		if i < cards.size():
+			row.add_child(_card_rect(int(cards[i]), false, 56))
+		else:
+			var slot := ColorRect.new()
+			slot.color = Color(0.12, 0.24, 0.29, 0.7)
+			slot.custom_minimum_size = Vector2(56, 56 * 88.0 / 63.0)
+			slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			row.add_child(slot)
+	return group
+
 func _render_poker() -> void:
 	if _pk == null:
 		return
-	var vb := _open_panel("テキサスホールデム（SB 25 / BB 50）", Vector2(840, 600))
+	var vb := _open_panel("テキサスホールデム", Vector2(840, 560), true)
 	vb.add_theme_constant_override("separation", 6)
 	var players: Array = _pk_players()
-	# board + pot
-	var brow := HBoxContainer.new()
-	brow.add_theme_constant_override("separation", 6)
-	brow.add_child(_mk_label("ボード", 20, PINK))
-	var board: Array = _pk.get("board")
-	for i in range(5):
-		if i < board.size():
-			brow.add_child(_card_rect(int(board[i]), false, 50))
-		else:
-			brow.add_child(_card_rect(0, true, 50))
-	brow.add_child(_mk_label("ポット %d ／ %s" % [int(_pk.call("pot_total")), String(_pk.get("street"))], 22, GOLD))
-	vb.add_child(brow)
-	vb.add_child(_mk_label(_pk_msg, 21, CpUi.ICY))
-	# CPU seats
-	for seat in range(1, 6):
-		var p: Dictionary = players[seat]
-		var srow := HBoxContainer.new()
-		srow.add_theme_constant_override("separation", 6)
-		var state: String = "フォールド" if bool(p.get("folded", false)) else ("オールイン" if bool(p.get("allin", false)) else String(_pk_last_action.get(seat, "")))
-		srow.add_child(_mk_label("%s（%d）%s" % [String(p["name"]), int(p["stack"]), " — " + state if state != "" else ""], 19, CpUi.ICY))
-		if _pk_phase == "showdown" and not bool(p.get("folded", false)):
-			for c in p.get("cards", []):
-				srow.add_child(_card_rect(int(c), false, 36))
-		vb.add_child(srow)
-	# player
 	var me: Dictionary = players[0]
-	var prow := HBoxContainer.new()
-	prow.add_theme_constant_override("separation", 6)
-	prow.add_child(_mk_label("YOU（スタック %d）" % int(me["stack"]), 22, GOLD))
-	for c in me.get("cards", []):
-		prow.add_child(_card_rect(int(c), false, 58))
-	if _pk_phase == "showdown" and not bool(me.get("folded", false)) and (me.get("cards") as Array).size() == 2:
-		var all_cards: Array = (me["cards"] as Array).duplicate()
-		all_cards.append_array(_pk.get("board"))
-		if all_cards.size() == 7:
-			prow.add_child(_mk_label(PKL.hand_name(PKL.evaluate(all_cards)), 22, PINK))
-	vb.add_child(prow)
-	# actions
+	var board: Array = _pk.get("board")
+	var actor := int(_pk.call("current_actor")) if _pk_phase == "play" else -1
+	var my_turn := actor == 0 and not bool(_pk.call("is_hand_over"))
+	var legal: Dictionary = _pk.call("legal_actions") if my_turn else {}
+	var can_check := bool(legal.get("can_check", false))
+	var call_amount := int(legal.get("call_amount", 0))
+
+	var overview := HBoxContainer.new()
+	var street: String = _pk.get("street")
+	for phase in [["preflop", "プリフロップ"], ["flop", "フロップ"], ["turn", "ターン"], ["river", "リバー"], ["showdown", "決着"]]:
+		var active: bool = street == phase[0]
+		var step := _mk_label(("● " if active else "") + phase[1], 17, GOLD if active else CpUi.ICY)
+		overview.add_child(step)
+	vb.add_child(overview)
+
+	var cards_row := HBoxContainer.new()
+	cards_row.name = "PokerCards"
+	cards_row.add_child(_poker_card_group("場のカード", board, 5))
+	var player_cards: Array = me.get("cards", [])
+	cards_row.add_child(_poker_card_group("自分の手札", player_cards, 2))
+	var amounts := VBoxContainer.new()
+	amounts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	amounts.add_child(_mk_label("ポット  %d" % int(_pk.call("pot_total")), 23, GOLD))
+	amounts.add_child(_mk_label("手元  %d" % int(me["stack"]), 21, CpUi.ICY))
+	amounts.add_child(_mk_label("ブラインド 25 / 50", 16, CpUi.ICY))
+	cards_row.add_child(amounts)
+	vb.add_child(cards_row)
+	if board.size() >= 3 and player_cards.size() == 2 and not bool(me["folded"]):
+		vb.add_child(_mk_label("今の役  " + PKL.hand_name(PKL.evaluate(player_cards + board)), 21, GOLD))
+
+	var opponents := HBoxContainer.new()
+	opponents.add_theme_constant_override("separation", 8)
+	vb.add_child(opponents)
+	for seat in range(1, players.size()):
+		var p: Dictionary = players[seat]
+		var group := VBoxContainer.new()
+		group.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		opponents.add_child(group)
+		var folded := bool(p["folded"])
+		var state := String(_pk_last_action.get(seat, ""))
+		if folded:
+			state = "フォールド"
+		elif bool(p["allin"]):
+			state = "オールイン"
+		var accent := GOLD if seat == actor else CpUi.ICY
+		group.add_child(_mk_label(("▶ " if seat == actor else "") + String(p["name"]), 17, accent))
+		group.add_child(_mk_label("%d  %s" % [int(p["stack"]), state], 16, accent))
+		if _pk_phase == "showdown" and not folded:
+			var revealed := HBoxContainer.new()
+			group.add_child(revealed)
+			for card in p["cards"]:
+				revealed.add_child(_card_rect(int(card), false, 33))
+
+	var status := _pk_msg
+	if my_turn:
+		status = "あなたの番  ·  追加なしで続けられます" if can_check else "あなたの番  ·  続けるには %d チップ" % call_amount
+	elif actor > 0:
+		status = "%s の番  ·  %s" % [players[actor]["name"], _pk_msg]
+	var turn_label := _mk_label(status, 20, GOLD if my_turn else CpUi.ICY)
+	turn_label.name = "PokerTurn"
+	var footer := vb.get_meta("actions_parent") as VBoxContainer
+	footer.add_child(turn_label)
 	var arow := HBoxContainer.new()
+	arow.name = "PokerActions"
 	arow.add_theme_constant_override("separation", 8)
-	vb.add_child(arow)
+	footer.add_child(arow)
 	if _pk_phase == "rebuy":
 		var cost: int = 2500 - int(me["stack"])
 		arow.add_child(_mk_label("スタック不足 — リバイ（%d チップで 2,500 に補充）？" % cost, 21, PINK))
@@ -1710,17 +1754,16 @@ func _render_poker() -> void:
 			_pk_msg = "リバイ完了 — 新しいハンド"
 			_render_poker())
 		arow.add_child(rb)
-	elif _pk_phase == "play" and int(_pk.call("current_actor")) == 0 and not bool(_pk.call("is_hand_over")):
-		var legal: Dictionary = _pk.call("legal_actions")
-		var fold := _mk_button("FOLD", CpUi.RED, 110)
+	elif my_turn:
+		var fold := _mk_button("フォールド", CpUi.RED, 110)
 		fold.pressed.connect(func() -> void: _poker_player_act("fold"))
 		arow.add_child(fold)
-		if bool(legal.get("can_check", false)):
-			var chk := _mk_button("CHECK", CpUi.CYAN, 110)
+		if can_check:
+			var chk := _mk_button("チェック", CpUi.CYAN, 110)
 			chk.pressed.connect(func() -> void: _poker_player_act("check"))
 			arow.add_child(chk)
 		else:
-			var callb := _mk_button("CALL %d" % int(legal.get("call_amount", 0)), CpUi.YELLOW, 130)
+			var callb := _mk_button("コール +%d" % call_amount, CpUi.YELLOW, 130)
 			callb.pressed.connect(func() -> void: _poker_player_act("call"))
 			arow.add_child(callb)
 		var min_to: int = int(legal.get("min_raise_to", 0))
@@ -1735,21 +1778,21 @@ func _render_poker() -> void:
 			slider.value = _pk_raise_to
 			slider.custom_minimum_size = Vector2(300, 40)
 			slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			var amt_label := _mk_label("レイズ先 %d" % _pk_raise_to, 20, GOLD)
+			var amt_label := _mk_label("このラウンドの合計 %d（追加 %d）" % [_pk_raise_to, _pk_raise_to - int(me["committed_street"])], 20, GOLD)
 			amt_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 			slider.value_changed.connect(func(v: float) -> void:
 				_pk_raise_to = int(v)
-				amt_label.text = "レイズ先 %d" % _pk_raise_to)
+				amt_label.text = "このラウンドの合計 %d（追加 %d）" % [_pk_raise_to, _pk_raise_to - int(me["committed_street"])])
 			var srow := HBoxContainer.new()
 			srow.add_theme_constant_override("separation", 8)
 			srow.add_child(slider)
 			srow.add_child(amt_label)
-			vb.add_child(srow)
-			vb.move_child(srow, arow.get_index())
-			var raiseb := _mk_button("RAISE", CpUi.YELLOW, 110)
+			footer.add_child(srow)
+			footer.move_child(srow, arow.get_index())
+			var raiseb := _mk_button("レイズ", CpUi.YELLOW, 110)
 			raiseb.pressed.connect(func() -> void: _poker_player_act("raise", _pk_raise_to))
 			arow.add_child(raiseb)
-		var allin := _mk_button("ALL-IN", CpUi.RED, 110)
+		var allin := _mk_button("オールイン", CpUi.RED, 110)
 		allin.pressed.connect(func() -> void: _poker_player_act("allin"))
 		arow.add_child(allin)
 	var leave := _mk_button("離席", CpUi.RED, 100)
