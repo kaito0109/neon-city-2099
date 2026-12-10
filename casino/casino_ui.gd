@@ -423,6 +423,7 @@ func _clear_table_view() -> void:
 			camera.make_current()
 	_bj_reveal.clear()
 	_bj_reveal_count = 0
+	_bj_reveal_t = 0.0
 	_bj_deal_lock = 0.0
 
 func _unseat() -> void:
@@ -475,9 +476,6 @@ func tick(delta: float) -> void:
 	if _bj_deal_lock > 0.0:
 		_bj_deal_lock = maxf(0.0, _bj_deal_lock - delta)
 		if _bj_deal_lock == 0.0 and _bj != null:
-			if _bj_reveal.is_empty() and String(_bj.get("phase")) == "done" and not is_instance_valid(_table_view):
-				var returned: int = _bj.call("total_returned")
-				_show_banner("ブラックジャック 戻し %d チップ" % returned, 2.6)
 			_render_bj()
 	if _banner_t > 0.0:
 		_banner_t -= delta
@@ -513,14 +511,17 @@ func tick(delta: float) -> void:
 			if _vip_warned_cd <= 0.0:
 				_vip_warned_cd = 4.0
 				_toast("VIPサロンは GOLDランク専用 — ボディガードに止められた")
-	# blackjack dealer reveal pacing
-	if not _bj_reveal.is_empty():
-		_bj_reveal_t -= delta
-		if _bj_reveal_t <= 0.0:
-			_bj_reveal_t = 0.58
-			_bj_reveal.pop_front()
-			_bj_reveal_count = _bj_reveal.size()
-			_bj_deal_lock = 0.55
+	# The last beat also waits for the final card to finish moving.
+	if _bj_reveal_t > 0.0:
+		_bj_reveal_t = maxf(0.0, _bj_reveal_t - delta)
+		if _bj_reveal_t == 0.0:
+			if not _bj_reveal.is_empty():
+				_bj_reveal.pop_front()
+				_bj_reveal_count = _bj_reveal.size()
+				_bj_reveal_t = 0.58
+			elif not is_instance_valid(_table_view):
+				var returned: int = _bj.call("total_returned")
+				_show_banner("ブラックジャック 戻し %d チップ" % returned, 2.6)
 			_render_bj()
 	# roulette spin animation
 	if not _spin.is_empty():
@@ -760,7 +761,7 @@ func _sync_bj_table() -> void:
 		var lane := (float(hi) - (float(hands.size()) - 1.0) * 0.5) * 0.44
 		_table_view.place_stack(Vector3(lane, 0.851, 0.47), int(hands[hi]["bet"]))
 
-func _bj_score(text: String, accent: Color, node_name: String) -> PanelContainer:
+func _bj_score(text: String, accent: Color, node_name: String, fade_in: bool = false) -> PanelContainer:
 	var badge := PanelContainer.new()
 	badge.name = node_name
 	badge.custom_minimum_size = Vector2(132, 45)
@@ -771,7 +772,7 @@ func _bj_score(text: String, accent: Color, node_name: String) -> PanelContainer
 	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	value.autowrap_mode = TextServer.AUTOWRAP_OFF
 	badge.add_child(value)
-	if not text.is_empty():
+	if fade_in and not text.is_empty():
 		value.modulate.a = 0.4
 		value.create_tween().tween_property(value, "modulate:a", 1.0, 0.20)
 	return badge
@@ -792,11 +793,11 @@ func _render_bj() -> void:
 			drow.add_child(_card_rect(int(dc[i]), false, 54))
 		if hide_hole and dc.size() > 1 and (not is_instance_valid(_table_view) or _card_atlas == null):
 			drow.add_child(_card_rect(0, true, 54))
-		if not hide_hole and shown == dc.size() and _bj_deal_lock <= 0.0:
+		if not hide_hole and shown == dc.size() and _bj_reveal_t <= 0.0:
 			dtotal = _bj_total_text(dc)
 	else:
 		drow.add_child(_mk_label("ベットして「配る」を押してください", 20, CpUi.CYAN))
-	drow.add_child(_bj_score(dtotal, Color(1.0, 0.66, 0.81), "DealerScore"))
+	drow.add_child(_bj_score(dtotal, Color(1.0, 0.66, 0.81), "DealerScore", true))
 	vb.add_child(drow)
 	# player hands
 	if _bj != null:
@@ -828,7 +829,7 @@ func _render_bj() -> void:
 	crow.add_theme_constant_override("separation", 8)
 	(vb.get_meta("actions_parent") as VBoxContainer).add_child(crow)
 	var phase: String = "bet" if _bj == null else String(_bj.get("phase"))
-	if phase == "done" and (_bj_reveal_left() > 0 or _bj_deal_lock > 0.0):
+	if phase == "done" and _bj_reveal_t > 0.0:
 		phase = "reveal"
 	if _bj_deal_lock > 0.0 and phase != "reveal":
 		phase = "dealing"
@@ -862,12 +863,12 @@ func _render_bj() -> void:
 				_main.set("chips", _chips() - ins_amt)
 				_track_bet(ins_amt)
 				_bj.call("take_insurance", ins_amt)
-				_bj_after_action())
+				_bj_after_action(false))
 			crow.add_child(yes)
 			var no := _mk_button("買わない", CpUi.CYAN, 120)
 			no.pressed.connect(func() -> void:
 				_bj.call("decline_insurance")
-				_bj_after_action())
+				_bj_after_action(false))
 			crow.add_child(no)
 		"player":
 			st.text = "あなたの番です"
@@ -881,7 +882,7 @@ func _render_bj() -> void:
 			stand.disabled = not bool(_bj.call("can_stand"))
 			stand.pressed.connect(func() -> void:
 				_bj.call("stand")
-				_bj_after_action())
+				_bj_after_action(false))
 			crow.add_child(stand)
 			var dbl := _mk_button("DOUBLE", CpUi.CYAN, 120)
 			dbl.disabled = not bool(_bj.call("can_double"))
@@ -967,10 +968,11 @@ func _bj_deal() -> void:
 	_bj_deal_lock = 0.95
 	_bj_after_action()
 
-func _bj_after_action() -> void:
+func _bj_after_action(player_received_cards: bool = true) -> void:
 	if _bj == null:
 		return
-	_bj_deal_lock = maxf(0.55, _bj_deal_lock)
+	if player_received_cards:
+		_bj_deal_lock = maxf(0.55, _bj_deal_lock)
 	if String(_bj.get("phase")) == "done":
 		# Save the financial result before pacing the visible reveal.
 		_bj_reveal_balance = _chips()

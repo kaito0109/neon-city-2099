@@ -145,7 +145,7 @@ func _process(_delta: float) -> bool:
 			guard = 0
 			while String(bj.get("phase")) == "player" and guard < 40:
 				bj.call("stand")
-				cui.call("_bj_after_action")
+				cui.call("_bj_after_action", false)
 				guard += 1
 		var table_view: Node3D = cui.get("_table_view")
 		if stage_t == 70:
@@ -154,11 +154,16 @@ func _process(_delta: float) -> bool:
 			_ok(table_view.cards["D1"]["node"].texture == table_view.card_back and not table_view.cards.has("D2"),
 				"dealer hole stays face-down before the reveal and extra cards are withheld")
 			_ok(cui.call("_bj_total_text", [9, 0], false) == "21", "split 21 displays as 21")
-		if stage_t == 155:
+		if stage_t == 150:
 			_ok(table_view.cards["D1"]["node"].texture == table_view.atlas
 				and table_view.cards.has("D2") and not table_view.cards.has("D3"),
 				"dealer turns the hole card and deals extra cards one at a time")
-		var finished: bool = bool(cui.get("_bj_settled")) and cui.get("_bj_deal_lock") <= 0.0 and cui.call("_bj_reveal_left") == 0
+		if stage_t in [70, 101, 150, 180]:
+			var player_score := (cui.get("_root") as Control).find_child("PlayerScore0", true, false)
+			_ok(player_score != null and player_score.get_child(0).text == "19"
+				and player_score.get_child(0).modulate.a == 1.0,
+				"confirmed player score stays fully visible on dealer frame %d" % stage_t)
+		var finished: bool = bool(cui.get("_bj_settled")) and cui.get("_bj_deal_lock") <= 0.0 and cui.get("_bj_reveal_t") <= 0.0
 		if finished or stage_t > 600:
 			var score := (cui.get("_root") as Control).find_child("DealerScore", true, false)
 			_ok(score != null and score.get_child(0).text != "—", "dealer score appears after the last reveal")
