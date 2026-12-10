@@ -274,6 +274,22 @@ func _process(_delta: float) -> bool:
 		stage_t = 0
 	elif stage == 7 and stage_t > 10:
 		# --- poker: buy-in, a few CPU steps, leave with the stack ---
+		var hud: Node = main.get("hud")
+		var shortcut := InputEventKey.new()
+		shortcut.keycode = KEY_ESCAPE
+		shortcut.pressed = true
+		root.push_input(shortcut)
+		_ok(paused and hud.get("_settings").visible, "Escape opens settings and pauses the world")
+		main.set("chips", 0)
+		var entry: LineEdit = hud.get("_settings_code")
+		entry.text_submitted.emit("INVALID")
+		_ok(main.get("chips") == 0, "an invalid code does not add chips")
+		entry.text_submitted.emit("  poker2500  ")
+		var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("user://neon_save.json"))
+		_ok(main.get("chips") == 2500 and int(saved["chips"]) == 2500,
+			"the settings code saves a full poker buy-in")
+		root.push_input(shortcut)
+		_ok(not paused and not hud.get("_settings").visible, "Escape closes settings and resumes play")
 		player.global_position = _table("poker")["seat_pos"]
 		chips_before = int(main.get("chips"))
 		main.call("interact")

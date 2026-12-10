@@ -29,6 +29,12 @@ var _gas: bool = false
 var _brk: bool = false
 
 var _game_hud: Control
+var _settings_button: Button
+var _settings: ColorRect
+var _settings_code: LineEdit
+var _settings_apply: Button
+var _settings_status: Label
+var _settings_return_mouse: Input.MouseMode
 var panel: Control
 var _title_menu: VBoxContainer
 var _title_details: PanelContainer
@@ -63,8 +69,10 @@ var _latin: Font
 
 func build(font: Font, latin: Font = null) -> void:
 	_latin = latin
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	var root := Control.new()
 	_game_hud = root
+	root.process_mode = Node.PROCESS_MODE_PAUSABLE
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	if font != null:
 		var theme := Theme.new()
@@ -165,7 +173,14 @@ func build(font: Font, latin: Font = null) -> void:
 	rotate_label = _mk_label("デバイスを横向きにしてください", 26, Color(1, 1, 1))
 	rotate_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	root.add_child(rotate_label)
+	_settings_button = _title_button("設定", false)
+	_settings_button.custom_minimum_size = Vector2(92, 44)
+	_settings_button.focus_mode = Control.FOCUS_NONE
+	_settings_button.pressed.connect(_toggle_settings)
+	root.add_child(_settings_button)
 	_build_title(root.theme)
+	_build_settings(root.theme)
+	minimap.visible = main.show_minimap
 	get_viewport().size_changed.connect(_layout)
 	_layout()
 
@@ -297,6 +312,116 @@ func _build_title(theme: Theme) -> void:
 		panel_button.grab_focus())
 	_title_details.hide()
 
+func _build_settings(theme: Theme) -> void:
+	_settings = ColorRect.new()
+	_settings.theme = theme
+	_settings.color = Color(0.005, 0.014, 0.023, 0.85)
+	_settings.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_settings)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_settings.add_child(center)
+	var card := PanelContainer.new()
+	card.custom_minimum_size.x = 670
+	card.add_theme_stylebox_override("panel",
+		CpUi.style(Vector2i(670, 430), CpUi.INK_SOLID, CpUi.CYAN, 16.0, 2.0))
+	center.add_child(card)
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 10)
+	card.add_child(rows)
+	rows.add_child(_mk_label("設定", 30, CpUi.CYAN))
+
+	var map_toggle := CheckButton.new()
+	map_toggle.text = "ミニマップを表示"
+	map_toggle.button_pressed = main.show_minimap
+	map_toggle.toggled.connect(func(enabled: bool) -> void:
+		main.show_minimap = enabled
+		minimap.visible = enabled
+		main.save_game())
+	rows.add_child(map_toggle)
+
+	var sensitivity := HBoxContainer.new()
+	rows.add_child(sensitivity)
+	var caption := _mk_label("タッチ／ドラッグ視点", 20, CpUi.ICY)
+	sensitivity.add_child(caption)
+	var slider := HSlider.new()
+	slider.min_value = 0.5
+	slider.max_value = 2.0
+	slider.step = 0.1
+	slider.value = main.touch_look_sensitivity
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sensitivity.add_child(slider)
+	var value := _mk_label("%.1f倍" % slider.value, 20, CpUi.ICY)
+	value.custom_minimum_size.x = 76
+	sensitivity.add_child(value)
+	slider.value_changed.connect(func(multiplier: float) -> void:
+		main.touch_look_sensitivity = multiplier
+		value.text = "%.1f倍" % multiplier)
+
+	rows.add_child(HSeparator.new())
+	rows.add_child(_mk_label("テスト用チートコード", 24, CpUi.CYAN))
+	rows.add_child(_mk_label("コードを入力するか、下の一覧から選べます。", 17, CpUi.ICY))
+	var entry := HBoxContainer.new()
+	rows.add_child(entry)
+	_settings_code = LineEdit.new()
+	_settings_code.placeholder_text = "例  POKER2500"
+	_settings_code.max_length = 32
+	_settings_code.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_settings_code.text_submitted.connect(_apply_settings_code)
+	entry.add_child(_settings_code)
+	_settings_apply = _title_button("適用", false)
+	_settings_apply.pressed.connect(func() -> void: _apply_settings_code(_settings_code.text))
+	entry.add_child(_settings_apply)
+	var codes := HBoxContainer.new()
+	rows.add_child(codes)
+	for preset in [["POKER2500", "ポーカー資金"], ["NEONCASH", "所持金"], ["FULLHP", "HP回復"]]:
+		var code: String = preset[0]
+		var shortcut := _title_button("%s / %s" % preset, false)
+		shortcut.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		shortcut.pressed.connect(func() -> void:
+			_settings_code.text = code
+			_settings_apply.grab_focus())
+		codes.add_child(shortcut)
+	_settings_status = _mk_label("", 20, CpUi.ICY)
+	_settings_status.custom_minimum_size.y = 26
+	rows.add_child(_settings_status)
+	var back := _title_button("ゲームに戻る", true)
+	back.pressed.connect(_toggle_settings)
+	rows.add_child(back)
+	_settings.hide()
+
+func _apply_settings_code(code: String) -> void:
+	_settings_status.text = main.apply_test_code(code)
+	_settings_code.release_focus()
+
+func _toggle_settings() -> void:
+	if _settings.visible:
+		_settings.hide()
+		get_tree().paused = false
+		Input.mouse_mode = _settings_return_mouse
+		main.save_game()
+		return
+	if not main.started or not player.input_enabled or main.casino_ui.has_open_panel():
+		return
+	_settings_return_mouse = Input.mouse_mode
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	look_pointer_id = -2
+	look_dragging = false
+	_look_accum = Vector2.ZERO
+	joystick.call("_release")
+	_gas = false
+	_brk = false
+	player.touch_dashing = false
+	player.touch_move = Vector2.ZERO
+	main.touch_drive = Vector2.ZERO
+	main.touch_vertical = 0.0
+	touch_root.hide()
+	_settings_code.clear()
+	_settings_status.text = ""
+	_settings.show()
+	get_tree().paused = true
+	_settings_apply.grab_focus()
+
 func _control_guide() -> String:
 	return "タッチ：左スティックで移動、右側をドラッグで視点\nACT：調べる・乗降　JUMP：ジャンプ／車で飛行切替\nDASH：ダッシュ　MAP：地図　ITEM：アイテム\n飛行中はGAS／BRKで前後、左スティック上下で昇降\n\nキーボード：WASDで移動、Fで調べる・乗降、Spaceでジャンプ、Shiftでダッシュ、Rで飛行切替、Mで地図"
 
@@ -311,6 +436,7 @@ func _show_title_details(title: String, body: String) -> void:
 func _layout() -> void:
 	var vp: Vector2 = get_viewport().get_visible_rect().size
 	minimap.position = Vector2(vp.x - 192, 14)
+	_settings_button.position = Vector2(vp.x - 192, 194)
 	bigmap.position = Vector2((vp.x - 520) * 0.5, (vp.y - 520) * 0.5)
 	center_label.position = Vector2(40, vp.y * 0.3)
 	center_label.size = Vector2(vp.x - 80, 44)
@@ -375,7 +501,7 @@ func toast(text: String) -> void:
 	_toast_t = 3.2
 
 func _process(delta: float) -> void:
-	if player == null:
+	if player == null or get_tree().paused:
 		return
 	# Apply batched touch-look once per frame (see _input): this keeps
 	# the camera steady even when drag events arrive in bursts.
@@ -429,6 +555,18 @@ func _process(delta: float) -> void:
 func _input(event: InputEvent) -> void:
 	if panel.visible:
 		return
+	var settings_shortcut: bool = (
+		(event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE)
+		or (event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_START))
+	if settings_shortcut:
+		_toggle_settings()
+		get_viewport().set_input_as_handled()
+		return
+	if _settings.visible:
+		return
+	if event.is_action_pressed("pad_map") and main.started and not main.casino_ui.has_open_panel():
+		_toggle_big_map()
+		get_viewport().set_input_as_handled()
 	if event is InputEventKey and event.pressed and not event.echo:
 		if (event as InputEventKey).keycode == KEY_M:
 			_toggle_big_map()
@@ -475,9 +613,9 @@ func _apply_look(rel: Vector2) -> void:
 		return
 	var car: Object = player.get("in_car")
 	if car != null:
-		car.call("add_car_look", rel)
+		car.call("add_car_look", rel * main.touch_look_sensitivity)
 	else:
-		player.call("add_look_input", rel)
+		player.call("add_look_input", rel * main.touch_look_sensitivity)
 
 func _is_look_area(pos: Vector2) -> bool:
 	if panel.visible:

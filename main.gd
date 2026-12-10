@@ -46,6 +46,8 @@ var casino_ui: CanvasLayer = null
 # Local save (v6.1): balances + inventory persist in user://
 # (IndexedDB on Web). Position / mission / wanted are run state
 # and are never saved.
+var show_minimap := true
+var touch_look_sensitivity := 1.0
 const SAVE_PATH := "user://neon_save.json"
 const SAVE_VERSION := 1
 var _save_snapshot: Dictionary = {}
@@ -207,6 +209,8 @@ func _save_data() -> Dictionary:
 		"chips": chips,
 		"casino_stats": casino_stats.duplicate(),
 		"items": items.duplicate(),
+		"show_minimap": show_minimap,
+		"touch_look_sensitivity": touch_look_sensitivity,
 	}
 
 func save_game() -> void:
@@ -237,6 +241,8 @@ func load_game() -> void:
 		return
 	money = maxi(0, int(d.get("money", money)))
 	chips = maxi(0, int(d.get("chips", chips)))
+	show_minimap = bool(d.get("show_minimap", true))
+	touch_look_sensitivity = clampf(float(d.get("touch_look_sensitivity", 1.0)), 0.5, 2.0)
 	var st: Variant = d.get("casino_stats")
 	if st is Dictionary:
 		casino_stats = {
@@ -439,6 +445,21 @@ func start_game() -> void:
 	player.set("input_enabled", true)
 	hud.call("show_center_message", "JOBキオスクで仕事を受けよう")
 	_try_fullscreen_landscape()
+
+func apply_test_code(code: String) -> String:
+	match code.strip_edges().to_upper():
+		"POKER2500":
+			chips += 2500
+			save_game()
+			return "2,500 チップ追加。ポーカー1席分のバイインです。"
+		"NEONCASH":
+			money += 100000
+			save_game()
+			return "€$100,000 追加しました。"
+		"FULLHP":
+			player.hp = 100.0
+			return "HPを全回復しました。"
+	return "コードが見つかりません。"
 
 func request_mouse_capture() -> void:
 	if not DisplayServer.is_touchscreen_available():
