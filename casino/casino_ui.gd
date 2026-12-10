@@ -725,19 +725,29 @@ func _bj_total_text(cards: Array, natural_allowed: bool = true) -> String:
 		return "%d/%d" % [int(v["total"]) - 10, int(v["total"])]
 	return str(int(v["total"]))
 
+# Centers of the printed betting spots on the blackjack felt, from left to right.
+const BJ_BET_SPOTS := [
+	Vector3(-0.56, 0.851, 0.34), Vector3(-0.30, 0.851, 0.43),
+	Vector3(0.0, 0.851, 0.46),
+	Vector3(0.30, 0.851, 0.43), Vector3(0.56, 0.851, 0.34),
+]
+const BJ_HAND_SPOTS := [[2], [1, 3], [0, 2, 4], [0, 1, 3, 4]]
+
 func _sync_bj_table() -> void:
 	if not is_instance_valid(_table_view):
 		return
 	_table_view.clear_chips()
 	if _bj == null:
 		_table_view.clear_cards()
-		_table_view.place_stack(Vector3(0, 0.851, 0.43), _bj_bet)
+		_table_view.place_stack(BJ_BET_SPOTS[2], _bj_bet)
 		return
 	var dealer: Array = _bj.get("dealer_cards")
 	var hands: Array = _bj.get("player_hands")
 	var visible_count := _bj_visible_dealer_count(dealer.size())
 	var concealed := visible_count < 2
 	var first_deal: bool = _table_view.cards.is_empty()
+	var player_depth := 0.22 if hands.size() == 1 else 0.18
+	var player_card_width := 0.202 if hands.size() == 1 else 0.14
 	var longest := dealer.size()
 	for hand in hands:
 		longest = maxi(longest, (hand["cards"] as Array).size())
@@ -748,18 +758,19 @@ func _sync_bj_table() -> void:
 				continue
 			var lane := (float(hi) - (float(hands.size()) - 1.0) * 0.5) * 0.44
 			var count: int = hand["cards"].size()
-			var lane_width := 1.35 if hands.size() == 1 else 0.38
-			var spacing := minf(0.167, lane_width / maxf(1.0, count - 1.0))
+			var lane_width := 1.25 if hands.size() == 1 else 0.30
+			var spacing := minf(0.225, lane_width / maxf(1.0, count - 1.0))
 			var offset := (float(ci) - (count - 1) * 0.5) * spacing
 			_table_view.show_card("P%d_%d" % [hi, ci], int(hand["cards"][ci]),
-				Vector3(lane + offset, 0.859 + ci * 0.001, 0.32), ci * 0.29 if first_deal else 0.0, minf(0.137, spacing * 0.93))
+				Vector3(lane + offset, 0.859, player_depth), ci * 0.29 if first_deal else 0.0, minf(player_card_width, spacing * 0.93))
 		if ci < dealer.size() and (ci < 2 or ci < visible_count):
-			var spacing := minf(0.167, 1.75 / maxf(1, dealer.size() - 1))
+			var spacing := minf(0.225, 1.35 / maxf(1, dealer.size() - 1))
 			_table_view.show_card("D%d" % ci, -1 if ci == 1 and concealed else int(dealer[ci]),
-				Vector3((ci - (dealer.size() - 1) * 0.5) * spacing, 0.861, 0.015), 0.14 + ci * 0.29 if first_deal else 0.0, minf(0.137, spacing * 0.93))
-	for hi in range(hands.size()):
-		var lane := (float(hi) - (float(hands.size()) - 1.0) * 0.5) * 0.44
-		_table_view.place_stack(Vector3(lane, 0.851, 0.47), int(hands[hi]["bet"]))
+				Vector3((ci - (dealer.size() - 1) * 0.5) * spacing, 0.859, -0.095), 0.14 + ci * 0.29 if first_deal else 0.0, minf(0.202, spacing * 0.93))
+	if not hands.is_empty():
+		var spots: Array = BJ_HAND_SPOTS[hands.size() - 1]
+		for hi in range(hands.size()):
+			_table_view.place_stack(BJ_BET_SPOTS[spots[hi]], int(hands[hi]["bet"]))
 
 func _bj_score(text: String, accent: Color, node_name: String, fade_in: bool = false) -> PanelContainer:
 	var badge := PanelContainer.new()
@@ -777,9 +788,74 @@ func _bj_score(text: String, accent: Color, node_name: String, fade_in: bool = f
 		value.create_tween().tween_property(value, "modulate:a", 1.0, 0.20)
 	return badge
 
+func _focus_panel(panel: Control) -> void:
+	if not is_instance_valid(panel) or panel.get_parent() != _root:
+		return
+	for node in panel.find_children("*", "BaseButton", true, false):
+		if node.is_visible_in_tree() and not node.disabled:
+			node.grab_focus()
+			return
+
+func _open_bj_table() -> VBoxContainer:
+	_close_panel()
+	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.anchor_top = 0.0
+	_root.offset_top = 0.0
+	_root.offset_bottom = 0.0
+	var overlay := Control.new()
+	overlay.name = "BlackjackTableHUD"
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var fit := func() -> void:
+		overlay.custom_minimum_size = get_viewport().get_visible_rect().size
+	get_viewport().size_changed.connect(fit)
+	overlay.tree_exiting.connect(func() -> void: get_viewport().size_changed.disconnect(fit))
+	fit.call()
+	_root.add_child(overlay)
+
+	var balance := _mk_label("チップ %d" % _chips(), 21, CpUi.ICY)
+	balance.name = "BalLabel"
+	balance.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	overlay.add_child(balance)
+	balance.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	balance.offset_left = -300
+	balance.offset_right = -36
+	balance.offset_top = 22
+
+	var footer := PanelContainer.new()
+	footer.name = "BlackjackFooter"
+	var footer_style := _panel_style(920, 116).duplicate() as StyleBox
+	footer_style.content_margin_top = 7.0
+	footer_style.content_margin_bottom = 7.0
+	footer.add_theme_stylebox_override("panel", footer_style)
+	overlay.add_child(footer)
+	footer.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	footer.offset_left = 32
+	footer.offset_right = -32
+	footer.offset_top = -126
+	footer.offset_bottom = -12
+	var controls := VBoxContainer.new()
+	controls.add_theme_constant_override("separation", 5)
+	footer.add_child(controls)
+	_focus_panel.call_deferred(overlay)
+	return controls
+
+func _place_bj_score(row: HBoxContainer, overlay: Control, height_fraction: float) -> void:
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var caption := row.get_child(0) as Label
+	caption.autowrap_mode = TextServer.AUTOWRAP_OFF
+	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	overlay.add_child(row)
+	row.anchor_left = 0.72
+	row.anchor_right = 0.97
+	row.anchor_top = height_fraction
+	row.anchor_bottom = height_fraction
+	row.grow_vertical = Control.GROW_DIRECTION_BOTH
+
 func _render_bj() -> void:
 	_sync_bj_table()
-	var vb := _open_panel("ブラックジャック", Vector2(700, 560), true)
+	var tabletop := is_instance_valid(_table_view) and _card_atlas != null
+	var vb := _open_bj_table() if tabletop else _open_panel("ブラックジャック", Vector2(700, 560), true)
+	var overlay := vb.get_parent().get_parent() as Control if tabletop else null
 	# dealer row
 	var drow := HBoxContainer.new()
 	drow.add_theme_constant_override("separation", 6)
@@ -798,7 +874,13 @@ func _render_bj() -> void:
 	else:
 		drow.add_child(_mk_label("ベットして「配る」を押してください", 20, CpUi.CYAN))
 	drow.add_child(_bj_score(dtotal, Color(1.0, 0.66, 0.81), "DealerScore", true))
-	vb.add_child(drow)
+	if tabletop:
+		if _bj != null:
+			_place_bj_score(drow, overlay, 0.25)
+		else:
+			drow.free()
+	else:
+		vb.add_child(drow)
 	# player hands
 	if _bj != null:
 		var hands: Array = _bj.get("player_hands")
@@ -807,7 +889,10 @@ func _render_bj() -> void:
 			var hrow := HBoxContainer.new()
 			hrow.add_theme_constant_override("separation", 6)
 			var mark: String = "▶ " if hi == int(_bj.get("active_hand")) and String(_bj.get("phase")) == "player" else ""
-			hrow.add_child(_mk_label("%s手 %d（ベット %d）" % [mark, hi + 1, int(h["bet"])], 20, CpUi.ICY))
+			var hand_caption := "%s手 %d（ベット %d）" % [mark, hi + 1, int(h["bet"])]
+			if tabletop:
+				hand_caption = "あなた" if hands.size() == 1 else "%s手 %d" % [mark, hi + 1]
+			hrow.add_child(_mk_label(hand_caption, 18 if tabletop else 20, CpUi.ICY))
 			if not is_instance_valid(_table_view) or _card_atlas == null:
 				for c in h["cards"]:
 					hrow.add_child(_card_rect(int(c), false, 54))
@@ -820,14 +905,20 @@ func _render_bj() -> void:
 					score_color = Color(1.0, 0.81, 0.42)
 			hrow.add_child(_bj_score(_bj_total_text(h["cards"], not h["split"]) if _bj_deal_lock <= 0.0 else "",
 				score_color, "PlayerScore%d" % hi))
-			vb.add_child(hrow)
-	var st := _mk_label("", 23, CpUi.ICY)
+			if tabletop:
+				_place_bj_score(hrow, overlay, 0.54 if hands.size() == 1 else 0.40 + hi * 0.085)
+			else:
+				vb.add_child(hrow)
+	var st := _mk_label("", 19 if tabletop else 23, CpUi.ICY)
+	if tabletop:
+		st.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	st.name = "BjStatus"
 	vb.add_child(st)
 	# controls by phase
 	var crow := HBoxContainer.new()
 	crow.add_theme_constant_override("separation", 8)
-	(vb.get_meta("actions_parent") as VBoxContainer).add_child(crow)
+	var actions := vb if tabletop else vb.get_meta("actions_parent") as VBoxContainer
+	actions.add_child(crow)
 	var phase: String = "bet" if _bj == null else String(_bj.get("phase"))
 	if phase == "done" and _bj_reveal_t > 0.0:
 		phase = "reveal"
@@ -872,19 +963,19 @@ func _render_bj() -> void:
 			crow.add_child(no)
 		"player":
 			st.text = "あなたの番です"
-			var hit := _mk_button("HIT", CpUi.YELLOW, 110)
+			var hit := _mk_button("ヒット" if tabletop else "HIT", CpUi.CYAN if tabletop else CpUi.YELLOW, 110)
 			hit.disabled = not bool(_bj.call("can_hit"))
 			hit.pressed.connect(func() -> void:
 				_bj.call("hit")
 				_bj_after_action())
 			crow.add_child(hit)
-			var stand := _mk_button("STAND", CpUi.CYAN, 110)
+			var stand := _mk_button("スタンド" if tabletop else "STAND", CpUi.CYAN, 110)
 			stand.disabled = not bool(_bj.call("can_stand"))
 			stand.pressed.connect(func() -> void:
 				_bj.call("stand")
 				_bj_after_action(false))
 			crow.add_child(stand)
-			var dbl := _mk_button("DOUBLE", CpUi.CYAN, 120)
+			var dbl := _mk_button("ダブル" if tabletop else "DOUBLE", CpUi.CYAN, 120)
 			dbl.disabled = not bool(_bj.call("can_double"))
 			dbl.pressed.connect(func() -> void:
 				var h: Dictionary = (_bj.get("player_hands") as Array)[int(_bj.get("active_hand"))]
@@ -897,7 +988,7 @@ func _render_bj() -> void:
 				_bj.call("double_down")
 				_bj_after_action())
 			crow.add_child(dbl)
-			var spl := _mk_button("SPLIT", CpUi.CYAN, 110)
+			var spl := _mk_button("スプリット" if tabletop else "SPLIT", CpUi.CYAN, 110)
 			spl.disabled = not bool(_bj.call("can_split"))
 			spl.pressed.connect(func() -> void:
 				var h2: Dictionary = (_bj.get("player_hands") as Array)[int(_bj.get("active_hand"))]
@@ -922,7 +1013,11 @@ func _render_bj() -> void:
 			if net < 0:
 				reward_color = Color(1.0, 0.65, 0.67)
 			st.add_theme_color_override("font_color", reward_color)
-			st.add_theme_font_size_override("font_size", 26)
+			if tabletop:
+				var result := "勝ち ＋%d" % net if net > 0 else ("負け −%d" % -net if net < 0 else "引き分け")
+				st.text = "%s   ｜   ベット %d   戻し %d" % [result, wagered, int(_bj.call("total_returned"))]
+			else:
+				st.add_theme_font_size_override("font_size", 26)
 			var again := _mk_button("もう一回", CpUi.YELLOW, 130)
 			again.pressed.connect(func() -> void:
 				_bj = null
@@ -935,9 +1030,20 @@ func _render_bj() -> void:
 			_toast("ハンドを放棄して離席した（ベットは没収）")
 		_unseat())
 	crow.add_child(leave)
-	_refresh_bal(vb)
-	if phase == "reveal":
-		vb.find_child("BalLabel", true, false).text = "チップ %d" % _bj_reveal_balance
+	if tabletop:
+		for button in crow.get_children():
+			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			button.custom_minimum_size.x = 0
+			button.add_theme_font_size_override("font_size", 19)
+			if button.text in ["ヒット", "スタンド"]:
+				button.size_flags_stretch_ratio = 1.5
+				button.add_theme_stylebox_override("normal", CpUi.style(Vector2i(180, 56), Color(0.035, 0.22, 0.26), CpUi.CYAN, 10.0, 2.0))
+		if phase == "reveal":
+			overlay.get_node("BalLabel").text = "チップ %d" % _bj_reveal_balance
+	else:
+		_refresh_bal(vb)
+		if phase == "reveal":
+			vb.find_child("BalLabel", true, false).text = "チップ %d" % _bj_reveal_balance
 
 var _bj_reveal_count: int = 0
 

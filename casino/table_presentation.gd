@@ -7,6 +7,7 @@ var chips: Node3D
 var atlas: Texture2D
 var card_back: Texture2D
 var _chip_models: Dictionary = {}
+var _chip_scale := 1.65
 const CHIP_VALUES := [10000, 5000, 1000, 500, 100, 25]
 
 func setup(table: Dictionary, texture: Texture2D, back: Texture2D = null) -> void:
@@ -16,8 +17,12 @@ func setup(table: Dictionary, texture: Texture2D, back: Texture2D = null) -> voi
 	camera = Camera3D.new()
 	camera.fov = 55
 	add_child(camera)
-	camera.position = Vector3(0, 2.9, 1.45)
-	camera.look_at(to_global(Vector3(0, 0.48, 0.72)))
+	frame_table()
+	if table.get("kind") == "bj":
+		camera.position = Vector3(0, 2.44, 1.02)
+		camera.look_at(to_global(Vector3(0, 0.78, 0.18)))
+		camera.fov = 48
+		_chip_scale = 2.35
 	camera.make_current()
 	var fill := OmniLight3D.new()
 	fill.position = Vector3(0.10, 2.75, 0.25)
@@ -146,9 +151,9 @@ func place_stack(at: Vector3, value: int) -> void:
 				cylinder.height = 0.0033
 				disk.mesh = cylinder
 				token = disk
-			token.scale = Vector3.ONE * 1.65
+			token.scale = Vector3.ONE * _chip_scale
 			chips.add_child(token)
-			token.position = at + Vector3(0, placed * 0.0055, 0)
+			token.position = at + Vector3(0, placed * 0.0033 * _chip_scale, 0)
 			token.rotation.y = placed * 0.21
 			token.set_meta("denomination", amount)
 			value -= amount

@@ -98,6 +98,9 @@ func _process(_delta: float) -> bool:
 		_ok(not (cui.get("_seated") as Dictionary).is_empty(), "seated at BJ")
 		_ok(not bool(player.get("input_enabled")), "player input locked while seated")
 		cui.set("_bj_bet", 100)
+		cui.call("_render_bj")
+		var pending_stack: Node3D = cui.get("_table_view").chips.get_child(0)
+		var pending_position := pending_stack.position
 		var cards: Array = [9, 5, 8, 18, 2, 9]
 		cards.resize(80)
 		for i in range(6, cards.size()):
@@ -114,14 +117,20 @@ func _process(_delta: float) -> bool:
 		var token := table_view.chips.get_child(0) as MeshInstance3D
 		_ok(token.get_meta("denomination", 0) == 100 and token.mesh is ArrayMesh,
 			"100-chip bet uses the UV-mapped Blender chip")
+		_ok(token.position.is_equal_approx(pending_position) and is_zero_approx(token.position.x),
+			"the bet stays in the center betting spot through the deal")
 		var hole: Sprite3D = table_view.cards["D1"]["node"]
 		_ok(hole.texture == table_view.card_back, "dealer hole card uses the Pearl lattice back")
 		var dealer_target: Vector3 = table_view.cards["D0"]["target"]
 		_ok(dealer_target.z - 0.1 > -0.285, "dealer row stays forward of the tray")
 		var player_target: Vector3 = table_view.cards["P0_0"]["target"]
+		var card_half_depth := 0.202 * (88.0 / 63.0) * 0.5
+		_ok(dealer_target.z + card_half_depth < player_target.z - card_half_depth
+			and player_target.z + card_half_depth < token.position.z - 0.0195 * token.scale.x,
+			"dealer cards, player cards and chips have separate areas on the felt")
 		var player_edge: Vector2 = table_view.camera.unproject_position(
 			table_view.to_global(player_target + Vector3(0.0, 0.0, 0.1)))
-		_ok(player_edge.y < root.get_visible_rect().size.y * 0.45,
+		_ok(player_edge.y < root.get_visible_rect().size.y * 0.80,
 			"blackjack player cards fit above the betting panel")
 		var card: Sprite3D = table_view.cards["P0_0"]["node"]
 		_ok(is_equal_approx((card.region_rect.size.y * card.scale.y) / card.region_rect.size.x, 88.0 / 63.0),
@@ -135,6 +144,13 @@ func _process(_delta: float) -> bool:
 			return false
 		if stage_t == 70:
 			_shot("blackjack")
+			var footer := (cui.get("_root") as Control).find_child("BlackjackFooter", true, false) as Control
+			var hit := _find_button(footer, "ヒット")
+			var stand := _find_button(footer, "スタンド")
+			var split := _find_button(footer, "スプリット")
+			_ok(root.get_visible_rect().encloses(footer.get_global_rect())
+				and hit.global_position.y == stand.global_position.y and hit.size.x > split.size.x and split.disabled,
+				"blackjack uses a single in-bounds toolbar with wide primary and disabled split controls")
 		var bj: RefCounted = cui.get("_bj")
 		if bj != null:
 			var guard: int = 0
