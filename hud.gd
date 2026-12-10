@@ -28,9 +28,15 @@ var touch_mode: bool = false
 var _gas: bool = false
 var _brk: bool = false
 
-var panel: Panel
-var panel_title: Label
-var panel_text: Label
+var _game_hud: Control
+var panel: Control
+var _title_menu: VBoxContainer
+var _title_details: PanelContainer
+var _details_title: Label
+var _details_text: Label
+var _details_scroll: ScrollContainer
+var _details_back: Button
+var _credits := ""
 var panel_button: Button
 var rotate_notice: ColorRect
 var rotate_label: Label
@@ -58,6 +64,7 @@ var _latin: Font
 func build(font: Font, latin: Font = null) -> void:
 	_latin = latin
 	var root := Control.new()
+	_game_hud = root
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	if font != null:
 		var theme := Theme.new()
@@ -158,7 +165,7 @@ func build(font: Font, latin: Font = null) -> void:
 	rotate_label = _mk_label("デバイスを横向きにしてください", 26, Color(1, 1, 1))
 	rotate_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	root.add_child(rotate_label)
-	_build_panel(root)
+	_build_title(root.theme)
 	get_viewport().size_changed.connect(_layout)
 	_layout()
 
@@ -189,38 +196,117 @@ func _mk_touch_button(id: String, text: String) -> void:
 	touch_root.add_child(b)
 	touch_buttons[id] = b
 
-func _build_panel(root: Control) -> void:
-	panel = Panel.new()
-	panel.size = Vector2(600, 448)
-	panel.add_theme_stylebox_override("panel",
-		CpUi.style(Vector2i(600, 448), CpUi.INK_SOLID, CpUi.CYAN, 24.0, 2.0, CpUi.C_DIAG, CpUi.RED))
-	root.add_child(panel)
-	panel_title = _mk_label("NEON CITY 2099", 40, CpUi.RED)
-	if _latin != null:
-		panel_title.add_theme_font_override("font", _latin)
-	panel_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	panel.add_child(panel_title)
-	panel_text = _mk_label("", 16, Color(0.9, 0.95, 1))
-	panel_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	panel_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	panel.add_child(panel_text)
-	panel_button = Button.new()
-	panel_button.text = "スタート"
-	panel_button.size = Vector2(200, 52)
-	panel_button.focus_mode = Control.FOCUS_NONE
-	panel_button.add_theme_stylebox_override("normal",
-		CpUi.style(Vector2i(200, 52), CpUi.YELLOW, CpUi.YELLOW, 12.0, 2.0))
-	panel_button.add_theme_stylebox_override("hover",
-		CpUi.style(Vector2i(200, 52), Color(1.0, 0.97, 0.25), CpUi.YELLOW, 12.0, 2.0))
-	panel_button.add_theme_stylebox_override("pressed",
-		CpUi.style(Vector2i(200, 52), Color(0.82, 0.76, 0.03), CpUi.YELLOW, 12.0, 2.0))
-	panel_button.add_theme_color_override("font_color", Color(0.02, 0.03, 0.02))
-	panel_button.add_theme_color_override("font_hover_color", Color(0.02, 0.03, 0.02))
-	panel_button.add_theme_color_override("font_pressed_color", Color(0.02, 0.03, 0.02))
-	panel_button.add_theme_font_size_override("font_size", 20)
-	panel_text.add_theme_font_size_override("font_size", 15)
+func _title_button(caption: String, primary: bool) -> Button:
+	var button := Button.new()
+	button.text = caption
+	button.custom_minimum_size = Vector2(136, 56)
+	button.add_theme_font_size_override("font_size", 23 if primary else 19)
+	var background := CpUi.CYAN if primary else Color(0.035, 0.08, 0.12)
+	var ink := CpUi.INK_SOLID if primary else CpUi.ICY
+	for state in ["normal", "hover", "pressed"]:
+		var fill := background if state == "normal" else background.lightened(0.15)
+		button.add_theme_stylebox_override(state, CpUi.style(Vector2i(180, 56), fill, CpUi.CYAN, 9.0, 1.5))
+	button.add_theme_stylebox_override("focus", CpUi.style(Vector2i(180, 56), Color.TRANSPARENT, Color.WHITE, 9.0, 3.0))
+	for role in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		button.add_theme_color_override(role, ink)
+	return button
+
+func _build_title(theme: Theme) -> void:
+	panel = Control.new()
+	panel.name = "TitleScreen"
+	panel.theme = theme
+	add_child(panel)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var photo := TextureRect.new()
+	photo.texture = preload("res://assets/branding/title_city.jpg")
+	photo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	photo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	photo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(photo)
+	photo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var shading := TextureRect.new()
+	var gradient := Gradient.new()
+	gradient.offsets = PackedFloat32Array([0.0, 0.46, 0.82, 1.0])
+	gradient.colors = PackedColorArray([Color(0.018, 0.034, 0.062, 1.0),
+		Color(0.018, 0.034, 0.062, 0.91), Color(0.018, 0.034, 0.062, 0.25), Color(0.018, 0.034, 0.062, 0.42)])
+	var tint := GradientTexture2D.new()
+	tint.gradient = gradient
+	tint.fill_to = Vector2.RIGHT
+	shading.texture = tint
+	shading.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	shading.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(shading)
+	shading.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var safe := MarginContainer.new()
+	panel.add_child(safe)
+	safe.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for side in ["left", "right"]:
+		safe.add_theme_constant_override("margin_" + side, 56)
+	for side in ["top", "bottom"]:
+		safe.add_theme_constant_override("margin_" + side, 30)
+	_title_menu = VBoxContainer.new()
+	_title_menu.alignment = BoxContainer.ALIGNMENT_CENTER
+	_title_menu.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_title_menu.add_theme_constant_override("separation", 14)
+	safe.add_child(_title_menu)
+	var wordmark := _mk_label("NEON CITY", 74, CpUi.ICY)
+	var year := _mk_label("2099", 96, CpUi.CYAN)
+	for label in [wordmark, year]:
+		if _latin != null:
+			label.add_theme_font_override("font", _latin)
+		_title_menu.add_child(label)
+	panel_button = _title_button("スタート", true)
+	panel_button.custom_minimum_size.x = 326
 	panel_button.pressed.connect(func() -> void: main.call("on_panel_button"))
-	panel.add_child(panel_button)
+	_title_menu.add_child(panel_button)
+	var links := HBoxContainer.new()
+	links.add_theme_constant_override("separation", 12)
+	_title_menu.add_child(links)
+	var help := _title_button("操作方法", false)
+	var credits := _title_button("クレジット", false)
+	help.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	credits.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	links.add_child(help)
+	links.add_child(credits)
+	help.pressed.connect(func() -> void: _show_title_details("操作方法", _control_guide()))
+	credits.pressed.connect(func() -> void: _show_title_details("クレジット", _credits))
+
+	_title_details = PanelContainer.new()
+	_title_details.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_title_details.add_theme_stylebox_override("panel",
+		CpUi.style(Vector2i(780, 380), CpUi.INK_SOLID, CpUi.CYAN, 16.0, 2.0))
+	safe.add_child(_title_details)
+	var sections := VBoxContainer.new()
+	sections.add_theme_constant_override("separation", 16)
+	_title_details.add_child(sections)
+	_details_title = _mk_label("", 30, CpUi.ICY)
+	sections.add_child(_details_title)
+	_details_scroll = ScrollContainer.new()
+	_details_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sections.add_child(_details_scroll)
+	_details_text = _mk_label("", 20, CpUi.ICY)
+	_details_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_details_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_details_scroll.add_child(_details_text)
+	_details_back = _title_button("戻る", false)
+	sections.add_child(_details_back)
+	_details_back.pressed.connect(func() -> void:
+		_title_details.hide()
+		_title_menu.show()
+		panel_button.grab_focus())
+	_title_details.hide()
+
+func _control_guide() -> String:
+	return "タッチ：左スティックで移動、右側をドラッグで視点\nACT：調べる・乗降　JUMP：ジャンプ／車で飛行切替\nDASH：ダッシュ　MAP：地図　ITEM：アイテム\n飛行中はGAS／BRKで前後、左スティック上下で昇降\n\nキーボード：WASDで移動、Fで調べる・乗降、Spaceでジャンプ、Shiftでダッシュ、Rで飛行切替、Mで地図"
+
+func _show_title_details(title: String, body: String) -> void:
+	_title_menu.hide()
+	_details_title.text = title
+	_details_text.text = body
+	_title_details.show()
+	_details_scroll.scroll_vertical = 0
+	_details_back.grab_focus()
 
 func _layout() -> void:
 	var vp: Vector2 = get_viewport().get_visible_rect().size
@@ -242,25 +328,21 @@ func _layout() -> void:
 	touch_buttons["ITEM"].position = Vector2(vp.x - 196, vp.y - 288)
 	touch_buttons["GAS"].position = Vector2(vp.x - 108, vp.y - 196)
 	touch_buttons["BRK"].position = Vector2(vp.x - 196, vp.y - 196)
-	panel.position = Vector2((vp.x - 600) * 0.5, (vp.y - 448) * 0.5)
-	panel_title.position = Vector2(20, 16)
-	panel_title.size = Vector2(560, 46)
-	panel_text.position = Vector2(30, 68)
-	panel_text.size = Vector2(540, 292)
-	panel_button.position = Vector2(200, 378)
+	_details_scroll.custom_minimum_size.y = minf(275.0, vp.y * 0.43)
 
 func _toggle_big_map() -> void:
 	big_map_open = not big_map_open
 	bigmap.visible = big_map_open
 
-func show_panel(title: String, text: String, button: String) -> void:
-	panel.visible = true
-	panel_title.text = title
-	panel_text.text = text
-	panel_button.text = button
+func show_title(credits: String) -> void:
+	_credits = "開発　中田海斗\n\n3Dモデル（Sketchfab）\n" + credits
+	_game_hud.hide()
+	panel.show()
+	panel_button.grab_focus()
 
 func hide_panel() -> void:
-	panel.visible = false
+	panel.hide()
+	_game_hud.show()
 
 var _hp_fill_ok: StyleBox
 var _hp_fill_low: StyleBox
@@ -345,6 +427,8 @@ func _process(delta: float) -> void:
 	bigmap.set("main", main)
 
 func _input(event: InputEvent) -> void:
+	if panel.visible:
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if (event as InputEventKey).keycode == KEY_M:
 			_toggle_big_map()

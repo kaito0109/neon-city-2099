@@ -65,6 +65,7 @@ const SPAWN_POS := Vector3(0, 0.6, 48)    # v4: plaza south, facing the megabuil
 
 func _ready() -> void:
 	add_to_group("main")
+	get_viewport().disable_3d = true
 	_rng.seed = 777
 	load_game()
 	_build_environment()
@@ -91,9 +92,8 @@ func _ready() -> void:
 	casino_ui = CasinoUiScript.new()
 	add_child(casino_ui)
 	casino_ui.call("setup", self, game_font)
-	hud.call("show_panel", "NEON CITY 2099",
-		"2099年、ネオンの街ネオ・キバラ。運び屋として街を駆け、仕事をこなしてエディ（€$）を稼げ。\n\n移動: WASD / 左スティック　視点: マウス / 右ドラッグ\nダッシュ: Shift　ジャンプ: Space　調べる・乗る: F / ACT\n車の運転: 乗って W/S・A/D　全体マップ: M\n飛行: 車で R / FLYボタン切替、GAS/BRK（W/S）で前後、左スティック上下（Space/Shift）で昇降\nパルクール: 空中で壁に向かってジャンプで壁登り、空中でもう一度ジャンプで二段ジャンプ\n\nJOBキオスクで仕事を受けよう。ハッキングと事故は警察ドローンを呼ぶ。\n\n3Dモデル: SKY T 021 by AL3K / Apartment by Jungle Jim / Milk&Peach by Malilynn / Hotel by IQINSO / Tower by Ayman.Ibrahim / Hovercar by Lionsharp Studios (CC BY-SA) / Sci-fi car by Boberemn / Flying car by Mitya Petrov / Vending by samborn & thekillinggmoon / 主人公 Cyberpunk character by 4d_Bob（いずれも CC BY、Sketchfab）",
-		"スタート")
+	hud.show_title("""SKY T 021 by AL3K / Apartment by Jungle Jim / Milk&Peach by Malilynn / Hotel by IQINSO / Tower by Ayman.Ibrahim / Hovercar by Lionsharp Studios (CC BY-SA) / Sci-fi car by Boberemn / Flying car by Mitya Petrov / Vending by samborn & thekillinggmoon / 主人公 Cyberpunk character by 4d_Bob（いずれも CC BY、Sketchfab）""")
+
 
 var _world_environment: WorldEnvironment
 var _street_environment: Environment
@@ -432,6 +432,7 @@ func on_panel_button() -> void:
 		start_game()
 
 func start_game() -> void:
+	get_viewport().disable_3d = false
 	started = true
 	panel_mode = "started"
 	hud.call("hide_panel")
