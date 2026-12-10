@@ -194,6 +194,13 @@ func _test_blackjack() -> void:
 	var rsp: Array = s_sp.results()
 	_ok(rsp.size() == 2 and rsp[0]["outcome"] == "dealer_bust" and rsp[1]["outcome"] == "dealer_bust"
 		and s_sp.total_returned() == 400, "bj_split_88_settle", str(rsp))
+	var split_21 := BJ.Session.new()
+	split_21.start(100, BJ.Shoe.stacked([9, 5, 22, 9, 1, 0, 2]))
+	split_21.split_pair()
+	split_21.stand()
+	_ok(split_21.phase == "done" and not split_21.can_double()
+		and split_21.results()[1]["total"] == 21 and split_21.results()[1]["returned"] == 200,
+		"bj_split_second_hand_21_autostands", str(split_21.results()))
 	# スプリットA: 各1枚のみ・21は通常勝ち（3:2にならない）
 	var s_sa = BJ.Session.new()
 	s_sa.start(100, BJ.Shoe.stacked([_c(0), _c(9), _c(0, 1), _c(6), _c(12), _c(8)], _rng(1)))

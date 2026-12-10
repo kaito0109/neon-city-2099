@@ -98,6 +98,11 @@ func _process(_delta: float) -> bool:
 		_ok(not (cui.get("_seated") as Dictionary).is_empty(), "seated at BJ")
 		_ok(not bool(player.get("input_enabled")), "player input locked while seated")
 		cui.set("_bj_bet", 100)
+		var cards: Array = [9, 5, 8, 18, 2, 9]
+		cards.resize(80)
+		for i in range(6, cards.size()):
+			cards[i] = 6
+		cui.set("_bj_shoe", preload("res://casino/blackjack_logic.gd").Shoe.stacked(cards))
 		chips_before = int(main.get("chips"))
 		cui.call("_bj_deal")
 		_ok(cui.get("_bj") != null, "BJ hand dealt")
@@ -106,6 +111,23 @@ func _process(_delta: float) -> bool:
 			"seated camera shows the occupied blackjack table")
 		_ok(table_view.cards.size() >= 4 and table_view.chips.get_child_count() > 0,
 			"3D cards and chips are on the blackjack table")
+		var token := table_view.chips.get_child(0) as MeshInstance3D
+		_ok(token.get_meta("denomination", 0) == 100 and token.mesh is ArrayMesh,
+			"100-chip bet uses the UV-mapped Blender chip")
+		var hole: Sprite3D = table_view.cards["D1"]["node"]
+		_ok(hole.texture == table_view.card_back, "dealer hole card uses the Pearl lattice back")
+		var dealer_target: Vector3 = table_view.cards["D0"]["target"]
+		_ok(dealer_target.z - 0.1 > -0.285, "dealer row stays forward of the tray")
+		var player_target: Vector3 = table_view.cards["P0_0"]["target"]
+		var player_edge: Vector2 = table_view.camera.unproject_position(
+			table_view.to_global(player_target + Vector3(0.0, 0.0, 0.1)))
+		_ok(player_edge.y < root.get_visible_rect().size.y * 0.45,
+			"blackjack player cards fit above the betting panel")
+		var card: Sprite3D = table_view.cards["P0_0"]["node"]
+		_ok(is_equal_approx((card.region_rect.size.y * card.scale.y) / card.region_rect.size.x, 88.0 / 63.0),
+			"blackjack card uses the poker aspect ratio")
+		var score := (cui.get("_root") as Control).find_child("PlayerScore0", true, false)
+		_ok(score != null and score.get_child(0).text == "—", "score stays hidden during the deal")
 		stage = 4
 		stage_t = 0
 	elif stage == 4:
@@ -125,14 +147,30 @@ func _process(_delta: float) -> bool:
 				bj.call("stand")
 				cui.call("_bj_after_action")
 				guard += 1
-		if (bool(cui.get("_bj_settled")) and stage_t > 20) or stage_t > 600:
+		var table_view: Node3D = cui.get("_table_view")
+		if stage_t == 70:
+			_ok(main.get("chips") == chips_before + 100 and main.get("_save_snapshot")["chips"] == chips_before + 100,
+				"winning payout is saved before the dealer reveal")
+			_ok(table_view.cards["D1"]["node"].texture == table_view.card_back and not table_view.cards.has("D2"),
+				"dealer hole stays face-down before the reveal and extra cards are withheld")
+			_ok(cui.call("_bj_total_text", [9, 0], false) == "21", "split 21 displays as 21")
+		if stage_t == 155:
+			_ok(table_view.cards["D1"]["node"].texture == table_view.atlas
+				and table_view.cards.has("D2") and not table_view.cards.has("D3"),
+				"dealer turns the hole card and deals extra cards one at a time")
+		var finished: bool = bool(cui.get("_bj_settled")) and cui.get("_bj_deal_lock") <= 0.0 and cui.call("_bj_reveal_left") == 0
+		if finished or stage_t > 600:
+			var score := (cui.get("_root") as Control).find_child("DealerScore", true, false)
+			_ok(score != null and score.get_child(0).text != "—", "dealer score appears after the last reveal")
+			_shot("blackjack_result")
 			_ok(bool(cui.get("_bj_settled")), "BJ hand settled after reveal")
 			var expect: int = chips_before - 100
 			for r in bj.call("results"):
 				expect += int(r["returned"])
 			_ok(int(main.get("chips")) == expect, "BJ chips match session results (%d == %d)" % [int(main.get("chips")), expect])
-			cui.call("_unseat")
-			_ok(bool(player.get("input_enabled")), "input restored after unseat")
+			cui.call("force_leave")
+			_ok(bool(player.get("input_enabled")), "input restored after forced leave")
+			_ok(main.get("chips") == expect, "forced leave does not duplicate the saved payout")
 			_ok(root.get_camera_3d() == player.get("_camera") and main.get("hud").visible,
 				"walking camera and HUD restored")
 			stage = 5

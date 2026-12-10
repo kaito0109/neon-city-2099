@@ -19,6 +19,7 @@ var _site: Dictionary = {}
 var _cz: Dictionary = {}
 var _rng := RandomNumberGenerator.new()
 var _card_atlas: Texture2D = null
+var _card_back: Texture2D = null
 
 var _root: CenterContainer = null
 var _banner: Label = null
@@ -46,6 +47,7 @@ var _bj_bet: int = 0
 var _bj_reveal: Array = []      # pending dealer-card reveal steps
 var _bj_reveal_t: float = 0.0
 var _bj_settled: bool = true
+var _bj_reveal_balance := 0
 
 # roulette
 var _roul_bets: Array = []
@@ -84,6 +86,8 @@ func setup(m: Node, font: Font) -> void:
 				break
 	_card_atlas = TextureLoader.load_tex(
 		"res://assets/textures/card_atlas.jpg", "res://assets/texture_data/card_atlas.tres")
+	_card_back = TextureLoader.load_tex(
+		"res://assets/textures/neon_pearl_card_back.jpg", "res://assets/texture_data/neon_pearl_card_back.tres")
 	_root = CenterContainer.new()
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -167,6 +171,7 @@ func _show_banner(msg: String, secs: float = 3.0) -> void:
 func _close_panel() -> void:
 	if _root != null:
 		for c in _root.get_children():
+			_root.remove_child(c)
 			c.queue_free()
 		_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
@@ -274,10 +279,12 @@ func _mk_button(text: String, rim: Color, min_w: float = 120.0) -> Button:
 
 func _card_rect(card: int, back: bool, w: float = 62.0) -> TextureRect:
 	var tr := TextureRect.new()
-	tr.custom_minimum_size = Vector2(w, w * 1.4)
+	tr.custom_minimum_size = Vector2(w, w * (88.0 / 63.0))
 	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	tr.stretch_mode = TextureRect.STRETCH_SCALE
-	if _card_atlas != null:
+	if back and _card_back != null:
+		tr.texture = _card_back
+	elif _card_atlas != null:
 		var at := AtlasTexture.new()
 		at.atlas = _card_atlas
 		var sz: Vector2 = _card_atlas.get_size()
@@ -286,7 +293,7 @@ func _card_rect(card: int, back: bool, w: float = 62.0) -> TextureRect:
 		if back:
 			at.region = Rect2(0, 4.0 * ch, cw, ch)
 		else:
-			at.region = Rect2(float(card % 13) * cw, float(card / 13) * ch, cw, ch)
+			at.region = Rect2(float(card % 13) * cw, floorf(float(card) / 13.0) * ch, cw, ch)
 		tr.texture = at
 	return tr
 
@@ -386,7 +393,7 @@ func _seat(t: Dictionary) -> void:
 	if String(t["kind"]) in ["bj", "roulette"] and t.has("table_pos"):
 		_table_view = preload("res://casino/table_presentation.gd").new()
 		_main.add_child(_table_view)
-		_table_view.setup(t, _card_atlas)
+		_table_view.setup(t, _card_atlas, _card_back)
 		if model is Node3D:
 			_table_model_was_visible = model.visible
 			model.hide()
@@ -419,8 +426,7 @@ func _clear_table_view() -> void:
 	_bj_deal_lock = 0.0
 
 func _unseat() -> void:
-	if _bj != null and not _bj_settled and String(_bj.get("phase")) == "done":
-		_settle_bj()
+	_settle_bj()
 	_clear_table_view()
 	_close_panel()
 	_bj = null
@@ -438,7 +444,9 @@ func _unseat() -> void:
 	_player.call("set_camera_dist", float(_site.get("cam_dist", 3.4)))
 
 func force_leave() -> void:
+	_settle_bj()
 	if not _seated.is_empty():
+		_player.set("input_enabled", true)
 		# death while seated: the stack goes back to the chip balance
 		if _pk != null:
 			_main.set("chips", _chips() + _pk_player_stack())
@@ -467,6 +475,9 @@ func tick(delta: float) -> void:
 	if _bj_deal_lock > 0.0:
 		_bj_deal_lock = maxf(0.0, _bj_deal_lock - delta)
 		if _bj_deal_lock == 0.0 and _bj != null:
+			if _bj_reveal.is_empty() and String(_bj.get("phase")) == "done" and not is_instance_valid(_table_view):
+				var returned: int = _bj.call("total_returned")
+				_show_banner("ブラックジャック 戻し %d チップ" % returned, 2.6)
 			_render_bj()
 	if _banner_t > 0.0:
 		_banner_t -= delta
@@ -506,12 +517,11 @@ func tick(delta: float) -> void:
 	if not _bj_reveal.is_empty():
 		_bj_reveal_t -= delta
 		if _bj_reveal_t <= 0.0:
-			_bj_reveal_t = 0.45
+			_bj_reveal_t = 0.58
 			_bj_reveal.pop_front()
 			_bj_reveal_count = _bj_reveal.size()
+			_bj_deal_lock = 0.55
 			_render_bj()
-			if _bj_reveal.is_empty():
-				_settle_bj()
 	# roulette spin animation
 	if not _spin.is_empty():
 		_tick_spin(delta)
@@ -702,11 +712,11 @@ func _open_bj() -> void:
 		_bj_bet = int(_seated["min_bet"])
 	_render_bj()
 
-func _bj_total_text(cards: Array) -> String:
+func _bj_total_text(cards: Array, natural_allowed: bool = true) -> String:
 	if cards.is_empty():
 		return ""
 	var v: Dictionary = BJL.hand_value(cards)
-	if bool(v["is_blackjack"]):
+	if natural_allowed and bool(v["is_blackjack"]):
 		return "BLACKJACK"
 	if bool(v["is_bust"]):
 		return "%d バースト" % int(v["total"])
@@ -724,24 +734,47 @@ func _sync_bj_table() -> void:
 		return
 	var dealer: Array = _bj.get("dealer_cards")
 	var hands: Array = _bj.get("player_hands")
-	var visible_count: int = dealer.size() - _bj_reveal_left()
-	var concealed: bool = String(_bj.get("phase")) != "done" or visible_count < 2
+	var visible_count := _bj_visible_dealer_count(dealer.size())
+	var concealed := visible_count < 2
 	var first_deal: bool = _table_view.cards.is_empty()
-	for ci in range(maxi(2, dealer.size())):
+	var longest := dealer.size()
+	for hand in hands:
+		longest = maxi(longest, (hand["cards"] as Array).size())
+	for ci in range(longest):
 		for hi in range(hands.size()):
 			var hand: Dictionary = hands[hi]
 			if ci >= hand["cards"].size():
 				continue
 			var lane := (float(hi) - (float(hands.size()) - 1.0) * 0.5) * 0.44
-			var offset := (float(ci) - 0.52) * (0.15 if hands.size() == 1 else 0.064)
+			var count: int = hand["cards"].size()
+			var lane_width := 1.35 if hands.size() == 1 else 0.38
+			var spacing := minf(0.167, lane_width / maxf(1.0, count - 1.0))
+			var offset := (float(ci) - (count - 1) * 0.5) * spacing
 			_table_view.show_card("P%d_%d" % [hi, ci], int(hand["cards"][ci]),
-				Vector3(lane + offset, 0.859 + ci * 0.001, 0.28), ci * 0.29 if first_deal else 0.0)
+				Vector3(lane + offset, 0.859 + ci * 0.001, 0.32), ci * 0.29 if first_deal else 0.0, minf(0.137, spacing * 0.93))
 		if ci < dealer.size() and (ci < 2 or ci < visible_count):
+			var spacing := minf(0.167, 1.75 / maxf(1, dealer.size() - 1))
 			_table_view.show_card("D%d" % ci, -1 if ci == 1 and concealed else int(dealer[ci]),
-				Vector3((ci - 0.52) * 0.15, 0.859, -0.17), 0.14 + ci * 0.29 if first_deal else 0.0)
+				Vector3((ci - (dealer.size() - 1) * 0.5) * spacing, 0.861, 0.015), 0.14 + ci * 0.29 if first_deal else 0.0, minf(0.137, spacing * 0.93))
 	for hi in range(hands.size()):
 		var lane := (float(hi) - (float(hands.size()) - 1.0) * 0.5) * 0.44
 		_table_view.place_stack(Vector3(lane, 0.851, 0.47), int(hands[hi]["bet"]))
+
+func _bj_score(text: String, accent: Color, node_name: String) -> PanelContainer:
+	var badge := PanelContainer.new()
+	badge.name = node_name
+	badge.custom_minimum_size = Vector2(132, 45)
+	badge.size_flags_horizontal = Control.SIZE_SHRINK_END
+	badge.add_theme_stylebox_override("panel", CpUi.style(Vector2i(160, 48),
+		Color(0.033, 0.069, 0.10), accent, 8.0, 2.0))
+	var value := _mk_label(text if text != "" else "—", 34 if text.length() < 6 else 26, accent)
+	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	value.autowrap_mode = TextServer.AUTOWRAP_OFF
+	badge.add_child(value)
+	if not text.is_empty():
+		value.modulate.a = 0.4
+		value.create_tween().tween_property(value, "modulate:a", 1.0, 0.20)
+	return badge
 
 func _render_bj() -> void:
 	_sync_bj_table()
@@ -753,12 +786,8 @@ func _render_bj() -> void:
 	var dtotal: String = ""
 	if _bj != null:
 		var dc: Array = _bj.get("dealer_cards")
-		var hide_hole: bool = String(_bj.get("phase")) == "player" or String(_bj.get("phase")) == "insurance"
-		var shown: int = dc.size()
-		if hide_hole:
-			shown = 1
-		elif not _bj_settled and _bj_reveal_left() > 0:
-			shown = dc.size() - _bj_reveal_left()
+		var shown := _bj_visible_dealer_count(dc.size())
+		var hide_hole := shown == 1
 		for i in range(shown if not is_instance_valid(_table_view) or _card_atlas == null else 0):
 			drow.add_child(_card_rect(int(dc[i]), false, 54))
 		if hide_hole and dc.size() > 1 and (not is_instance_valid(_table_view) or _card_atlas == null):
@@ -767,10 +796,9 @@ func _render_bj() -> void:
 			dtotal = _bj_total_text(dc)
 	else:
 		drow.add_child(_mk_label("ベットして「配る」を押してください", 20, CpUi.CYAN))
-	drow.add_child(_mk_label(dtotal, 24, GOLD))
+	drow.add_child(_bj_score(dtotal, Color(1.0, 0.66, 0.81), "DealerScore"))
 	vb.add_child(drow)
 	# player hands
-	var status := ""
 	if _bj != null:
 		var hands: Array = _bj.get("player_hands")
 		for hi in range(hands.size()):
@@ -782,7 +810,15 @@ func _render_bj() -> void:
 			if not is_instance_valid(_table_view) or _card_atlas == null:
 				for c in h["cards"]:
 					hrow.add_child(_card_rect(int(c), false, 54))
-			hrow.add_child(_mk_label(_bj_total_text(h["cards"]) if _bj_deal_lock <= 0.0 else "配札中", 22, GOLD))
+			var score_color := Color(0.57, 0.96, 1.0)
+			if h["cards"].size() >= 2 and _bj_deal_lock <= 0.0:
+				var score: Dictionary = BJL.hand_value(h["cards"])
+				if score["is_bust"]:
+					score_color = Color(1.0, 0.53, 0.55)
+				elif score["is_blackjack"] and not h["split"]:
+					score_color = Color(1.0, 0.81, 0.42)
+			hrow.add_child(_bj_score(_bj_total_text(h["cards"], not h["split"]) if _bj_deal_lock <= 0.0 else "",
+				score_color, "PlayerScore%d" % hi))
 			vb.add_child(hrow)
 	var st := _mk_label("", 23, CpUi.ICY)
 	st.name = "BjStatus"
@@ -792,9 +828,9 @@ func _render_bj() -> void:
 	crow.add_theme_constant_override("separation", 8)
 	(vb.get_meta("actions_parent") as VBoxContainer).add_child(crow)
 	var phase: String = "bet" if _bj == null else String(_bj.get("phase"))
-	if _bj != null and not _bj_settled and phase == "done":
+	if phase == "done" and (_bj_reveal_left() > 0 or _bj_deal_lock > 0.0):
 		phase = "reveal"
-	if _bj_deal_lock > 0.0:
+	if _bj_deal_lock > 0.0 and phase != "reveal":
 		phase = "dealing"
 	match phase:
 		"dealing":
@@ -877,6 +913,15 @@ func _render_bj() -> void:
 			st.text = "ディーラーがカードを開いています…"
 		"done":
 			st.text = _bj_result_text()
+			var wagered: int = int(_bj.get("insurance_bet"))
+			for hand in _bj.get("player_hands"):
+				wagered += int(hand["bet"])
+			var net: int = int(_bj.call("total_returned")) - wagered
+			var reward_color := Color(1.0, 0.81, 0.42) if net > 0 else CpUi.ICY
+			if net < 0:
+				reward_color = Color(1.0, 0.65, 0.67)
+			st.add_theme_color_override("font_color", reward_color)
+			st.add_theme_font_size_override("font_size", 26)
 			var again := _mk_button("もう一回", CpUi.YELLOW, 130)
 			again.pressed.connect(func() -> void:
 				_bj = null
@@ -890,13 +935,20 @@ func _render_bj() -> void:
 		_unseat())
 	crow.add_child(leave)
 	_refresh_bal(vb)
+	if phase == "reveal":
+		vb.find_child("BalLabel", true, false).text = "チップ %d" % _bj_reveal_balance
 
 var _bj_reveal_count: int = 0
+
+func _bj_visible_dealer_count(count: int) -> int:
+	return count - _bj_reveal_left() if String(_bj.get("phase")) == "done" else 1
 
 func _bj_reveal_left() -> int:
 	return _bj_reveal_count
 
 func _bj_deal() -> void:
+	if _bj != null:
+		return
 	var min_b: int = int(_seated["min_bet"])
 	if _bj_bet < min_b:
 		_toast("ミニマムベットは %d チップ" % min_b)
@@ -918,8 +970,11 @@ func _bj_deal() -> void:
 func _bj_after_action() -> void:
 	if _bj == null:
 		return
+	_bj_deal_lock = maxf(0.55, _bj_deal_lock)
 	if String(_bj.get("phase")) == "done":
-		# reveal the dealer's cards one beat at a time, then settle
+		# Save the financial result before pacing the visible reveal.
+		_bj_reveal_balance = _chips()
+		_settle_bj()
 		_bj_reveal_count = maxi(1, (_bj.get("dealer_cards") as Array).size() - 1)
 		_bj_reveal.clear()
 		for i in range(_bj_reveal_count):
@@ -947,15 +1002,14 @@ func _bj_result_text() -> String:
 	return " ／ ".join(parts)
 
 func _settle_bj() -> void:
-	if _bj == null or _bj_settled:
+	if _bj == null or _bj_settled or String(_bj.get("phase")) != "done":
 		return
 	_bj_settled = true
 	var total: int = int(_bj.call("total_returned"))
 	if total > 0:
 		_main.set("chips", _chips() + total)
 		_track_return(total)
-	_show_banner("ブラックジャック 戻し %d チップ" % total if total > 0 else "ブラックジャック — ディーラーの勝ち", 2.6)
-	_render_bj()
+	_main.call("save_game")
 
 # --- roulette ---------------------------------------------------------------
 

@@ -5,16 +5,19 @@ var camera: Camera3D
 var cards: Dictionary = {}
 var chips: Node3D
 var atlas: Texture2D
-var _chip_template: Node3D
+var card_back: Texture2D
+var _chip_models: Dictionary = {}
+const CHIP_VALUES := [10000, 5000, 1000, 500, 100, 25]
 
-func setup(table: Dictionary, texture: Texture2D) -> void:
+func setup(table: Dictionary, texture: Texture2D, back: Texture2D = null) -> void:
 	atlas = texture
+	card_back = back
 	global_position = table["table_pos"]
 	camera = Camera3D.new()
 	camera.fov = 55
 	add_child(camera)
-	camera.position = Vector3(0, 2.55, 1.85)
-	camera.look_at(to_global(Vector3(0, 0.55, 0.52)))
+	camera.position = Vector3(0, 2.9, 1.45)
+	camera.look_at(to_global(Vector3(0, 0.48, 0.72)))
 	camera.make_current()
 	var fill := OmniLight3D.new()
 	fill.position = Vector3(0.10, 2.75, 0.25)
@@ -24,10 +27,14 @@ func setup(table: Dictionary, texture: Texture2D) -> void:
 	add_child(fill)
 	chips = Node3D.new()
 	add_child(chips)
-	_chip_template = ModelLoader.load_model("res://assets/models/casino_chip.glb")
-	if _chip_template != null:
-		_chip_template.hide()
-		add_child(_chip_template)
+	var templates := ModelLoader.load_model("res://assets/models/neon_pearl_chips.glb")
+	if templates != null:
+		add_child(templates)
+		templates.hide()
+		for amount in CHIP_VALUES:
+			var chip := templates.find_child("Chip%d" % amount, true, false)
+			if chip is MeshInstance3D:
+				_chip_models[amount] = chip
 
 func focus_wheel(center: Vector3) -> void:
 	camera.global_position = center + Vector3(0.17, 1.09, 0.61)
@@ -35,8 +42,8 @@ func focus_wheel(center: Vector3) -> void:
 	camera.fov = 49
 
 func frame_table() -> void:
-	camera.position = Vector3(0, 2.55, 1.85)
-	camera.look_at(to_global(Vector3(0, 0.55, 0.52)))
+	camera.position = Vector3(0, 2.9, 1.45)
+	camera.look_at(to_global(Vector3(0, 0.48, 0.72)))
 	camera.fov = 55
 
 func frame_roulette_table() -> void:
@@ -58,12 +65,13 @@ func clear_cards() -> void:
 		entry["node"].queue_free()
 	cards.clear()
 
-func show_card(key: String, value: int, target: Vector3, delay: float) -> void:
+func show_card(key: String, value: int, target: Vector3, delay: float, width: float = 0.137) -> void:
 	if atlas == null:
 		return
 	if cards.has(key):
 		var entry: Dictionary = cards[key]
 		var node: Sprite3D = entry["node"]
+		_size_card(node, width)
 		if not (entry["target"] as Vector3).is_equal_approx(target):
 			entry["target"] = target
 			node.create_tween().tween_property(node, "position", target, 0.18)
@@ -77,7 +85,8 @@ func show_card(key: String, value: int, target: Vector3, delay: float) -> void:
 	node.region_enabled = true
 	node.shaded = false
 	node.rotation.x = -PI * 0.5
-	node.pixel_size = 0.137 / (atlas.get_width() / 13.0)
+	# Poker cards are 63 × 88 mm. Keep that aspect at a readable tabletop scale.
+	node.set_meta("width", width)
 	node.position = Vector3(0.85, 0.96, -0.25)
 	node.hide()
 	_set_face(node, -1)
@@ -98,11 +107,24 @@ func _flip(node: Sprite3D, value: int, delay: float) -> void:
 	tween.tween_callback(_set_face.bind(node, value))
 	tween.tween_property(node, "rotation:x", -PI * 0.5, 0.12)
 
+func _size_card(node: Sprite3D, width: float) -> void:
+	node.set_meta("width", width)
+	var cell := node.region_rect.size
+	node.pixel_size = width / cell.x
+	node.scale.y = cell.x * (88.0 / 63.0) / cell.y
+
 func _set_face(node: Sprite3D, value: int) -> void:
+	if value < 0 and card_back != null:
+		node.texture = card_back
+		node.region_rect = Rect2(Vector2.ZERO, card_back.get_size())
+		_size_card(node, node.get_meta("width"))
+		return
+	node.texture = atlas
 	var cell := atlas.get_size() / Vector2(13, 5)
 	var column := 0 if value < 0 else value % 13
 	var row := 4 if value < 0 else floori(float(value) / 13)
 	node.region_rect = Rect2(Vector2(column, row) * cell + Vector2.ONE, cell - Vector2.ONE * 2.0)
+	_size_card(node, node.get_meta("width"))
 
 func clear_chips() -> void:
 	for chip in chips.get_children():
@@ -110,22 +132,24 @@ func clear_chips() -> void:
 		chip.queue_free()
 
 func place_stack(at: Vector3, value: int) -> void:
-	if value <= 0:
-		return
-	var count := clampi(ceili(float(value) / 25.0), 1, 7)
-	for idx in range(count):
-		var token: Node3D
-		if _chip_template != null:
-			token = _chip_template.duplicate()
-			token.show()
-		else:
-			var disk := MeshInstance3D.new()
-			var cylinder := CylinderMesh.new()
-			cylinder.top_radius = 0.02
-			cylinder.bottom_radius = 0.02
-			cylinder.height = 0.004
-			disk.mesh = cylinder
-			token = disk
-		token.scale = Vector3.ONE * 1.65
-		chips.add_child(token)
-		token.position = at + Vector3(0, idx * 0.007, 0)
+	var placed := 0
+	for amount in CHIP_VALUES:
+		while value >= amount and placed < 7:
+			var token: Node3D
+			if _chip_models.has(amount):
+				token = _chip_models[amount].duplicate()
+			else:
+				var disk := MeshInstance3D.new()
+				var cylinder := CylinderMesh.new()
+				cylinder.top_radius = 0.0195
+				cylinder.bottom_radius = 0.0195
+				cylinder.height = 0.0033
+				disk.mesh = cylinder
+				token = disk
+			token.scale = Vector3.ONE * 1.65
+			chips.add_child(token)
+			token.position = at + Vector3(0, placed * 0.0055, 0)
+			token.rotation.y = placed * 0.21
+			token.set_meta("denomination", amount)
+			value -= amount
+			placed += 1

@@ -193,7 +193,8 @@ class Session:
 		if phase != "player":
 			return false
 		var h: Dictionary = _active()
-		return not h["done"] and not h["from_split_aces"] and (h["cards"] as Array).size() == 2
+		return not h["done"] and not h["from_split_aces"] and (h["cards"] as Array).size() == 2 \
+			and int(HandEval.value(h["cards"])["total"]) < 21
 
 	func can_split() -> bool:
 		if phase != "player":
@@ -262,7 +263,10 @@ class Session:
 
 	func _advance() -> void:
 		for i in range(active_hand + 1, player_hands.size()):
-			if not bool(player_hands[i]["done"]):
+			var hand: Dictionary = player_hands[i]
+			if int(HandEval.value(hand["cards"])["total"]) >= 21:
+				hand["done"] = true
+			if not bool(hand["done"]):
 				active_hand = i
 				return
 		_finish_with_dealer_play()
