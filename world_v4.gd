@@ -2939,6 +2939,29 @@ func _build_casino() -> void:
 		var chx: Node3D = place.call("res://assets/models/casino_chandelier.glb", chp[0], chp[1], 0.0, 0.55, 8.0)
 		if chx != null:
 			chandeliers.append(chx)
+	# A wayfinding sign on the arrival axis leads to the main table aisle.
+	_box(self, Vector3(6.6, 0.94, 0.20), L.call(0, 4.08, 16.4), gold_mat)
+	_box(self, Vector3(6.42, 0.77, 0.075), L.call(0, 4.08, 16.53), coffer)
+	var direction := _label3d("BLACKJACK  ↖        CASHIER  →", L.call(0, 4.07, 16.58),
+		42, Color(1.0, 0.90, 0.72), self)
+	direction.pixel_size = 0.005
+	for x in [-2.8, 2.8]:
+		_box(self, Vector3(0.06, 3.2, 0.06), L.call(x, 6.11, 16.4), gold_mat)
+	# The first blackjack table off the entrance aisle has dedicated warm light.
+	var featured_table := Vector2(-14.0, 6.0)
+	_box(self, Vector3(1.85, 0.14, 0.62), L.call(featured_table.x, 3.15, featured_table.y), gold_mat)
+	_box(self, Vector3(1.66, 0.06, 0.48), L.call(featured_table.x, 3.06, featured_table.y), lamp_mat)
+	for x in [-0.72, 0.72]:
+		_box(self, Vector3(0.05, 4.4, 0.05), L.call(featured_table.x + x, 5.40, featured_table.y), gold_mat)
+	var table_light := OmniLight3D.new()
+	table_light.position = L.call(featured_table.x, 2.98, featured_table.y)
+	table_light.light_color = Color(1.0, 0.85, 0.65)
+	table_light.light_energy = 1.6
+	table_light.omni_range = 4.7
+	table_light.distance_fade_enabled = true
+	table_light.distance_fade_begin = 21.0
+	table_light.distance_fade_length = 9.0
+	add_child(table_light)
 	# --- tables ---
 	var tables: Array = []
 	var add_table := func(kind: String, tname: String, lx: float, lz: float, min_bet: int, vip: bool) -> Dictionary:

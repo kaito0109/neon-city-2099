@@ -40,6 +40,7 @@ func build(font: Font) -> void:
 	_material("gold", Color(0.66, 0.43, 0.18), 0.8, 0.3)
 	_material("dark", Color(0.025, 0.035, 0.05), 0.4, 0.5)
 	_material("glass", Color(0.055, 0.14, 0.19), 0.65, 0.16)
+	_material("window_light", Color(0.52, 0.36, 0.22), 0.06, 0.58, 0.23)
 	_material("warm", Color(1.0, 0.65, 0.28), 0.25, 0.4, 0.7)
 	_material("cyan", Color(0.12, 0.68, 0.76), 0.15, 0.5, 0.8)
 	_material("pink", Color(0.62, 0.11, 0.32), 0.2, 0.5, 0.7)
@@ -135,12 +136,27 @@ func _podium() -> void:
 	for x in [-2.7, 2.7]:
 		_box("warm", Vector3(0.08, 3.0, 0.12), Vector3(x, 2.0, 8.1))
 	for side in [-1.0, 1.0]:
-		_box("glass", Vector3(14.8, 6.0, 0.12), Vector3(side * 11, 4, -0.06))
+		if side < 0:
+			_box("glass", Vector3(14.8, 6.0, 0.12), Vector3(side * 11, 4, -0.06))
 		for x in range(5):
 			_box("gold", Vector3(0.16, 9.7, 0.3), Vector3(side * (4.1 + x * 3.4), 4.9, -0.2))
 		for z in range(1, 12):
 			_box("glass", Vector3(0.12, 6.1, 2.5), Vector3(side * 18.56, 4, z * 3.0))
 		_box("warm", Vector3(0.12, 0.16, 36), Vector3(side * 18.65, 9.4, 18))
+	# Recess panes behind projecting masonry. Separate lit areas suggest
+	# individual rooms at street level instead of a single sheet of glass.
+	for bay in range(4):
+		var x := 5.9 + bay * 3.4
+		_box("dark", Vector3(3.16, 5.9, 0.14), Vector3(x, 4, -0.09))
+		_box("stone", Vector3(3.27, 0.29, 0.65), Vector3(x, 1.24, -0.35))
+		_box("stone", Vector3(3.27, 0.33, 0.68), Vector3(x, 6.82, -0.35))
+		for edge in [-1.0, 1.0]:
+			_box("stone", Vector3(0.22, 5.34, 0.54), Vector3(x + edge * 1.46, 4.03, -0.29))
+			var pane := "window_light" if (bay + int(edge > 0.0)) % 3 != 1 else "glass"
+			_box(pane, Vector3(1.36, 2.65, 0.08), Vector3(x + edge * 0.71, 3.18, -0.18))
+			_box("glass", Vector3(1.36, 1.55, 0.08), Vector3(x + edge * 0.71, 5.52, -0.18))
+		_box("dark", Vector3(0.10, 5.20, 0.18), Vector3(x, 4.03, -0.25))
+		_box("dark", Vector3(2.85, 0.13, 0.22), Vector3(x, 4.61, -0.25))
 	# The low trim must stop at the entrance, not look like a barrier.
 	for side in [-1.0, 1.0]:
 		_box("gold", Vector3(15, 0.3, 0.5), Vector3(side * 11.2, 1.0, -0.2))

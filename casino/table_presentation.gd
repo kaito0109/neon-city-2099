@@ -8,6 +8,9 @@ var atlas: Texture2D
 var card_back: Texture2D
 var _chip_models: Dictionary = {}
 var _chip_scale := 1.65
+var blackjack_result_shown := false
+var _card_sound: AudioStreamPlayer
+var _chip_sound: AudioStreamPlayer
 const CHIP_VALUES := [10000, 5000, 1000, 500, 100, 25]
 
 func setup(table: Dictionary, texture: Texture2D, back: Texture2D = null) -> void:
@@ -23,11 +26,13 @@ func setup(table: Dictionary, texture: Texture2D, back: Texture2D = null) -> voi
 		camera.look_at(to_global(Vector3(0, 0.78, 0.18)))
 		camera.fov = 48
 		_chip_scale = 2.35
+		_card_sound = _make_table_sound(false)
+		_chip_sound = _make_table_sound(true)
 	camera.make_current()
 	var fill := OmniLight3D.new()
 	fill.position = Vector3(0.10, 2.75, 0.25)
 	fill.light_color = Color(1.0, 0.86, 0.69)
-	fill.light_energy = 1.35
+	fill.light_energy = 1.75 if _card_sound != null else 1.35
 	fill.omni_range = 4.0
 	add_child(fill)
 	chips = Node3D.new()
@@ -102,6 +107,8 @@ func show_card(key: String, value: int, target: Vector3, delay: float, width: fl
 	tween.tween_callback(node.show)
 	tween.tween_property(node, "position", target + Vector3(0, 0.075, 0), 0.17).set_trans(Tween.TRANS_SINE)
 	tween.tween_property(node, "position", target, 0.10)
+	if _card_sound != null:
+		tween.tween_callback(_card_sound.play)
 	if value >= 0:
 		_flip(node, value, delay + 0.25)
 
@@ -136,7 +143,7 @@ func clear_chips() -> void:
 		chips.remove_child(chip)
 		chip.queue_free()
 
-func place_stack(at: Vector3, value: int) -> void:
+func place_stack(at: Vector3, value: int, slide_payout: bool = false) -> void:
 	var placed := 0
 	for amount in CHIP_VALUES:
 		while value >= amount and placed < 7:
@@ -156,5 +163,52 @@ func place_stack(at: Vector3, value: int) -> void:
 			token.position = at + Vector3(0, placed * 0.0033 * _chip_scale, 0)
 			token.rotation.y = placed * 0.21
 			token.set_meta("denomination", amount)
+			if slide_payout:
+				token.set_meta("blackjack_payout", true)
+				var destination := token.position
+				token.position = Vector3(0.53, destination.y, -0.29)
+				var slide := token.create_tween()
+				slide.tween_property(token, "position", destination, 0.38).set_trans(Tween.TRANS_SINE)
+				if placed == 0 and _chip_sound != null:
+					slide.tween_callback(_chip_sound.play)
 			value -= amount
 			placed += 1
+
+func settle_blackjack_stack(spot: Vector3, wager: int, returned: int) -> void:
+	if returned > wager:
+		place_stack(spot + Vector3(0.105, 0, 0), returned - wager, true)
+	elif returned == 0:
+		var played_sound := false
+		for token in chips.get_children():
+			if not is_equal_approx(token.position.x, spot.x) or not is_equal_approx(token.position.z, spot.z):
+				continue
+			var sweep := token.create_tween()
+			sweep.tween_property(token, "position:z", -0.30, 0.35).set_trans(Tween.TRANS_SINE)
+			if not played_sound and _chip_sound != null:
+				sweep.tween_callback(_chip_sound.play)
+				played_sound = true
+			sweep.tween_callback(token.queue_free)
+
+func _make_table_sound(chip: bool) -> AudioStreamPlayer:
+	var sound := AudioStreamPlayer.new()
+	var wave := AudioStreamWAV.new()
+	wave.format = AudioStreamWAV.FORMAT_16_BITS
+	wave.mix_rate = 22050
+	var data := PackedByteArray()
+	data.resize(2100)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2099
+	var smooth := 0.0
+	for i in range(1050):
+		var t := float(i) / wave.mix_rate
+		smooth = lerpf(smooth, rng.randf_range(-1.0, 1.0), 0.28)
+		var strike := smooth * (1.0 if not chip else 0.22)
+		if chip:
+			strike += 0.45 * sin(t * TAU * 1530.0) + 0.24 * sin(t * TAU * 2470.0)
+		data.encode_s16(i * 2, int(strike * 18000.0 * exp(-t * (65.0 if not chip else 115.0))))
+	wave.data = data
+	sound.stream = wave
+	sound.volume_db = -15.0 if chip else -18.0
+	sound.max_polyphony = 3
+	add_child(sound)
+	return sound

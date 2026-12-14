@@ -2,6 +2,7 @@ extends CanvasLayer
 ## HUD for NEON CITY 2099: stats, minimap + big map, mission/prompt/toast,
 ## touch controls (stick, ACT/JUMP/DASH, drive pedals), panels, rotate notice.
 
+const SafeArea := preload("res://ui_safe_area.gd")
 const JoystickScene := preload("res://joystick.gd")
 const MinimapScene := preload("res://minimap.gd")
 
@@ -29,6 +30,9 @@ var _gas: bool = false
 var _brk: bool = false
 
 var _game_hud: Control
+var _safe_rect := Rect2()
+var _title_safe: MarginContainer
+var _settings_center: CenterContainer
 var _settings_button: Button
 var _settings: ColorRect
 var _settings_code: LineEdit
@@ -254,6 +258,7 @@ func _build_title(theme: Theme) -> void:
 	shading.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	var safe := MarginContainer.new()
+	_title_safe = safe
 	panel.add_child(safe)
 	safe.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for side in ["left", "right"]:
@@ -319,6 +324,7 @@ func _build_settings(theme: Theme) -> void:
 	_settings.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_settings)
 	var center := CenterContainer.new()
+	_settings_center = center
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_settings.add_child(center)
 	var card := PanelContainer.new()
@@ -434,7 +440,15 @@ func _show_title_details(title: String, body: String) -> void:
 	_details_back.grab_focus()
 
 func _layout() -> void:
-	var vp: Vector2 = get_viewport().get_visible_rect().size
+	var full := get_viewport().get_visible_rect()
+	_safe_rect = SafeArea.visible_rect(get_viewport())
+	_apply_safe_layout(full)
+
+func _apply_safe_layout(full: Rect2) -> void:
+	SafeArea.fit(_game_hud, _safe_rect, full)
+	SafeArea.fit(_title_safe, _safe_rect, full)
+	SafeArea.fit(_settings_center, _safe_rect, full)
+	var vp := _safe_rect.size
 	minimap.position = Vector2(vp.x - 192, 14)
 	_settings_button.position = Vector2(vp.x - 192, 194)
 	bigmap.position = Vector2((vp.x - 520) * 0.5, (vp.y - 520) * 0.5)
@@ -501,6 +515,11 @@ func toast(text: String) -> void:
 	_toast_t = 3.2
 
 func _process(delta: float) -> void:
+	if OS.has_feature("ios") and is_instance_valid(_game_hud):
+		var safe := SafeArea.visible_rect(get_viewport())
+		if not safe.is_equal_approx(_safe_rect):
+			_safe_rect = safe
+			_apply_safe_layout(get_viewport().get_visible_rect())
 	if player == null or get_tree().paused:
 		return
 	# Apply batched touch-look once per frame (see _input): this keeps
@@ -539,8 +558,7 @@ func _process(delta: float) -> void:
 		touch_buttons["ITEM"].text = "ITEM ×%d" % _item_count
 		# ACT shares its spot with GAS; while driving, move ACT to the
 		# (hidden) DASH slot so the exit button stays tappable.
-		touch_buttons["ACT"].position = Vector2(vsize.x - 108, vsize.y - 288) if driving \
-			else Vector2(vsize.x - 108, vsize.y - 196)
+		touch_buttons["ACT"].position = Vector2(_safe_rect.size.x - 108, _safe_rect.size.y - (288 if driving else 196))
 		var td := Vector2(joystick.get("value").x, 0.0)
 		if _gas:
 			td.y = 1.0

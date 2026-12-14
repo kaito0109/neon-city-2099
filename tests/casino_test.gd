@@ -2,6 +2,7 @@ extends SceneTree
 ## Casino integration (headless): enter, cage buy/sell, a full BJ
 ## hand through the real UI flow, a roulette spin, poker buy-in and
 ## leave, the VIP gate for non-GOLD and GOLD players.
+const SafeArea := preload("res://ui_safe_area.gd")
 const ROL := preload("res://casino/roulette_logic.gd")
 
 var frames: int = 0
@@ -53,6 +54,18 @@ func _process(_delta: float) -> bool:
 	stage_t += 1
 	if frames == 20 and stage == 0:
 		main.call("start_game")
+		var game_hud: CanvasLayer = main.get("hud")
+		var full := root.get_visible_rect()
+		for left in [0, 92]:
+			var safe := Rect2(Vector2(left, 0), full.size - Vector2(92, 26))
+			game_hud.set("_safe_rect", safe)
+			game_hud.call("_apply_safe_layout", full)
+			var buttons: Dictionary = game_hud.get("touch_buttons")
+			var inside := true
+			for control in buttons.values() + [game_hud.get("minimap"), game_hud.get("joystick"), game_hud.get("_settings_button")]:
+				inside = inside and safe.encloses(control.get_global_rect())
+			_ok(inside, "gameplay touch controls, minimap and settings stay inside either landscape safe area")
+		game_hud.call("_layout")
 		player = main.get("player")
 		cui = main.get("casino_ui")
 		var sites: Array = main.get("city").get("shop_sites")
@@ -144,6 +157,15 @@ func _process(_delta: float) -> bool:
 			return false
 		if stage_t == 70:
 			_shot("blackjack")
+			var logical := Rect2(0, 0, 1400, 648)
+			var pixel_to_logical := Transform2D.IDENTITY.scaled(Vector2(0.5, 0.5))
+			var left_safe: Rect2 = SafeArea.ios_rect(logical, pixel_to_logical, Rect2(224, 0, 2576, 1248))
+			var right_safe: Rect2 = SafeArea.ios_rect(logical, pixel_to_logical, Rect2(0, 0, 2576, 1248))
+			_ok(left_safe == Rect2(112, 0, 1288, 624) and right_safe == Rect2(0, 0, 1288, 624),
+				"blackjack converts either landscape cutout and home bar to viewport coordinates")
+			var fallback: Rect2 = SafeArea.ios_rect(logical, pixel_to_logical, Rect2(0, 0, 2800, 1296))
+			_ok(fallback.position.x > 0 and fallback.end.x < logical.end.x and fallback.end.y < logical.end.y,
+				"blackjack reserves both sides and the home bar when iOS reports the full display")
 			var footer := (cui.get("_root") as Control).find_child("BlackjackFooter", true, false) as Control
 			var hit := _find_button(footer, "ヒット")
 			var stand := _find_button(footer, "スタンド")
@@ -169,6 +191,8 @@ func _process(_delta: float) -> bool:
 				"winning payout is saved before the dealer reveal")
 			_ok(table_view.cards["D1"]["node"].texture == table_view.card_back and not table_view.cards.has("D2"),
 				"dealer hole stays face-down before the reveal and extra cards are withheld")
+			_ok(not table_view.blackjack_result_shown and table_view.chips.get_child_count() == 1,
+				"only the stake is on the table before the reveal ends")
 			_ok(cui.call("_bj_total_text", [9, 0], false) == "21", "split 21 displays as 21")
 		if stage_t == 150:
 			_ok(table_view.cards["D1"]["node"].texture == table_view.atlas
@@ -185,6 +209,12 @@ func _process(_delta: float) -> bool:
 			_ok(score != null and score.get_child(0).text != "—", "dealer score appears after the last reveal")
 			_shot("blackjack_result")
 			_ok(bool(cui.get("_bj_settled")), "BJ hand settled after reveal")
+			var tokens: Array = table_view.chips.get_children()
+			var payout_tokens := tokens.filter(func(token: Node) -> bool: return token.has_meta("blackjack_payout"))
+			_ok(tokens.size() == 2 and payout_tokens.size() == 1 and payout_tokens[0].get_meta("denomination") == 100,
+				"winning hand shows the original wager and a separate stack of profit")
+			cui.call("_render_bj")
+			_ok(tokens == table_view.chips.get_children(), "refreshing the result leaves the payout animation intact")
 			var expect: int = chips_before - 100
 			for r in bj.call("results"):
 				expect += int(r["returned"])
@@ -211,6 +241,20 @@ func _process(_delta: float) -> bool:
 			"roulette action buttons fully visible")
 		_shot("roulette_betting")
 		var view: Node3D = cui.get("_table_view")
+		cui.set("_roul_denom", 100)
+		_ok(bool(cui.call("_bet_on_felt", Vector2(1700, 875))), "printed 19-36 accepts a bet near its left edge")
+		var outside_bets: Array = cui.get("_roul_bets")
+		_ok(outside_bets.size() == 1 and outside_bets[0]["label"] == "high 19-36",
+			"tapping 19-36 selects that outside bet")
+		if view.chips.get_child_count() == 1:
+			var outside_chip: Node3D = view.chips.get_child(0)
+			var chip_pixel := Vector2((outside_chip.position.x + 1.5) / 3 * 2048,
+				(outside_chip.position.z + 0.8) / 1.6 * 1024)
+			_ok(chip_pixel.is_equal_approx(Vector2(1780.25, 872.5)),
+				"the chip lands in the center of printed 19-36")
+		_ok(not bool(cui.call("_bet_on_felt", Vector2(1960, 875))), "blank felt beside 19-36 rejects the bet")
+		outside_bets.clear()
+		cui.call("_render_roulette")
 		var felt := Vector3((650.0 + 2.5 * 1240.0 / 12.0) / 2048.0 * 3.0 - 1.5,
 			0.85, (80.0 + 0.5 * 545.0 / 3.0) / 1024.0 * 1.6 - 0.8)
 		var button := InputEventMouseButton.new()

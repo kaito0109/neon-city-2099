@@ -1,4 +1,6 @@
 extends CanvasLayer
+
+const SafeArea := preload("res://ui_safe_area.gd")
 ## CASINO NEON PEARL — panels, seating and game controllers.
 ## All rules live in the pure logic classes (casino/*_logic.gd);
 ## this file is presentation + flow only. Economy: main.money is
@@ -92,6 +94,7 @@ func setup(m: Node, font: Font) -> void:
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_root)
+	get_viewport().size_changed.connect(_layout_safe_ui)
 	_banner = Label.new()
 	_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -183,22 +186,34 @@ func _panel_style(w: int, h: int) -> StyleBoxTexture:
 		_sb_cache[key] = CpUi.style(Vector2i(w, h), CpUi.INK_SOLID, GOLD, 16.0, 3.0)
 	return _sb_cache[key]
 
+var _safe_ui_rect := Rect2()
+var _bottom_panel_height := 0.0
+var _bj_safe_hud: Control
+
+func _layout_safe_ui() -> void:
+	var full := get_viewport().get_visible_rect()
+	_safe_ui_rect = SafeArea.visible_rect(get_viewport())
+	_root.anchor_top = 1.0 if _bottom_panel_height > 0.0 else 0.0
+	SafeArea.fit(_root, _safe_ui_rect, full)
+	if _bottom_panel_height > 0.0:
+		var height := minf(_bottom_panel_height, _safe_ui_rect.size.y * 0.53)
+		_root.offset_bottom -= 8.0
+		_root.offset_top = _root.offset_bottom - height
+	if is_instance_valid(_bj_safe_hud):
+		_bj_safe_hud.custom_minimum_size = _safe_ui_rect.size
+	if OS.has_feature("ios") and is_instance_valid(_banner):
+		_banner.position = Vector2(_safe_ui_rect.get_center().x - 400.0, _safe_ui_rect.position.y + 90.0)
+
 func _fit_scroll_panel(pc: PanelContainer, min_size: Vector2) -> void:
-	pc.custom_minimum_size = Vector2(min_size.x, minf(min_size.y, maxf(1.0, get_viewport().get_visible_rect().size.y - 32.0)))
+	pc.custom_minimum_size = Vector2(min_size.x, minf(min_size.y, maxf(1.0, SafeArea.visible_rect(get_viewport()).size.y - 32.0)))
 
 func _open_panel(title: String, min_size: Vector2, scrollable: bool = false) -> VBoxContainer:
 	_close_panel()
 	_root.mouse_filter = Control.MOUSE_FILTER_STOP
-	if is_instance_valid(_table_view):
-		var height := minf(min_size.y, get_viewport().get_visible_rect().size.y * 0.53)
-		min_size.y = height
-		_root.anchor_top = 1.0
-		_root.offset_top = -height - 8.0
-		_root.offset_bottom = -8.0
-	else:
-		_root.anchor_top = 0.0
-		_root.offset_top = 0.0
-		_root.offset_bottom = 0.0
+	_bottom_panel_height = min_size.y if is_instance_valid(_table_view) else 0.0
+	_layout_safe_ui()
+	if _bottom_panel_height > 0.0:
+		min_size.y = minf(min_size.y, _safe_ui_rect.size.y * 0.53)
 	var pc := PanelContainer.new()
 	pc.custom_minimum_size = min_size
 	pc.add_theme_stylebox_override("panel", _panel_style(int(min_size.x), int(min_size.y)))
@@ -472,7 +487,16 @@ func _pk_player_stack() -> int:
 
 # --- per-frame: patrols, chandeliers, VIP gate, animations --------------
 
+# Printed outside rows end at the number grid; the rightmost strip is blank.
+const ROULETTE_DOZEN_ROW := Rect2(573, 660, 1317, 115)
+const ROULETTE_OUTSIDE_ROW := Rect2(573, 810, 1317, 125)
+
+func _felt_row_center(bounds: Rect2, index: int, count: int) -> Vector2:
+	return Vector2(bounds.position.x + (index + 0.5) * bounds.size.x / count, bounds.get_center().y)
+
 func tick(delta: float) -> void:
+	if OS.has_feature("ios") and not SafeArea.visible_rect(get_viewport()).is_equal_approx(_safe_ui_rect):
+		_layout_safe_ui()
 	if _bj_deal_lock > 0.0:
 		_bj_deal_lock = maxf(0.0, _bj_deal_lock - delta)
 		if _bj_deal_lock == 0.0 and _bj != null:
@@ -734,10 +758,11 @@ const BJ_BET_SPOTS := [
 const BJ_HAND_SPOTS := [[2], [1, 3], [0, 2, 4], [0, 1, 3, 4]]
 
 func _sync_bj_table() -> void:
-	if not is_instance_valid(_table_view):
+	if not is_instance_valid(_table_view) or (_bj != null and _table_view.blackjack_result_shown):
 		return
 	_table_view.clear_chips()
 	if _bj == null:
+		_table_view.blackjack_result_shown = false
 		_table_view.clear_cards()
 		_table_view.place_stack(BJ_BET_SPOTS[2], _bj_bet)
 		return
@@ -771,6 +796,12 @@ func _sync_bj_table() -> void:
 		var spots: Array = BJ_HAND_SPOTS[hands.size() - 1]
 		for hi in range(hands.size()):
 			_table_view.place_stack(BJ_BET_SPOTS[spots[hi]], int(hands[hi]["bet"]))
+		if String(_bj.get("phase")) == "done" and _bj_reveal_t <= 0.0:
+			var outcomes: Array = _bj.call("results")
+			for hi in range(outcomes.size()):
+				_table_view.settle_blackjack_stack(BJ_BET_SPOTS[spots[hi]],
+					int(hands[hi]["bet"]), int(outcomes[hi]["returned"]))
+			_table_view.blackjack_result_shown = true
 
 func _bj_score(text: String, accent: Color, node_name: String, fade_in: bool = false) -> PanelContainer:
 	var badge := PanelContainer.new()
@@ -798,19 +829,14 @@ func _focus_panel(panel: Control) -> void:
 
 func _open_bj_table() -> VBoxContainer:
 	_close_panel()
-	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_root.anchor_top = 0.0
-	_root.offset_top = 0.0
-	_root.offset_bottom = 0.0
+	_bottom_panel_height = 0.0
 	var overlay := Control.new()
 	overlay.name = "BlackjackTableHUD"
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var fit := func() -> void:
-		overlay.custom_minimum_size = get_viewport().get_visible_rect().size
-	get_viewport().size_changed.connect(fit)
-	overlay.tree_exiting.connect(func() -> void: get_viewport().size_changed.disconnect(fit))
-	fit.call()
 	_root.add_child(overlay)
+	_bj_safe_hud = overlay
+	overlay.tree_exiting.connect(func() -> void: _bj_safe_hud = null)
+	_layout_safe_ui()
 
 	var balance := _mk_label("チップ %d" % _chips(), 21, CpUi.ICY)
 	balance.name = "BalLabel"
@@ -1240,9 +1266,9 @@ func _roulette_felt_position(bet: Dictionary) -> Vector2:
 	var outside := ["low 1-18", "even", "red", "black", "odd", "high 19-36"]
 	var cell := outside.find(label)
 	if cell >= 0:
-		return Vector2(573 + (cell + 0.5) * 1457 / 6, 872.5)
+		return _felt_row_center(ROULETTE_OUTSIDE_ROW, cell, 6)
 	if label.begins_with("dozen "):
-		return Vector2(573 + (int(label.get_slice(" ", 1)) - 0.5) * 1317 / 3, 717.5)
+		return _felt_row_center(ROULETTE_DOZEN_ROW, int(label.get_slice(" ", 1)) - 1, 3)
 	if label.begins_with("column "):
 		return Vector2(1960, 80 + (3.5 - int(label.get_slice(" ", 1))) * 545 / 3)
 	var numbers: Array = bet["numbers"]
@@ -1254,7 +1280,13 @@ func _roulette_felt_position(bet: Dictionary) -> Vector2:
 			var index := int(number) - 1
 			sample += Vector2(650 + (floori(float(index) / 3) + 0.5) * 1240 / 12,
 				80 + (index % 3 + 0.5) * 545 / 3)
-	return sample / numbers.size()
+	sample /= numbers.size()
+	if numbers.size() == 2 and 0 in numbers:
+		var adjacent: int = numbers[1] if numbers[0] == 0 else numbers[0]
+		return Vector2(650, 80 + (adjacent - 0.5) * 545 / 3)
+	if label.begins_with("street ") or label.begins_with("sixline "):
+		sample.y = 625
+	return sample
 
 const ROULETTE_MODES := ["straight", "split", "street", "corner", "sixline"]
 const ROULETTE_MODE_NAMES := ["ストレート", "スプリット", "ストリート", "コーナー", "ライン"]
@@ -1278,12 +1310,12 @@ func _bet_on_felt(pixel: Vector2) -> bool:
 		else:
 			_roul_add(ROL.column(2 - row))
 		return true
-	if Rect2(573, 660, 1317, 115).has_point(pixel):
-		_roul_add(ROL.dozen(floori((pixel.x - 573) * 3 / 1317)))
+	if ROULETTE_DOZEN_ROW.has_point(pixel):
+		_roul_add(ROL.dozen(floori((pixel.x - ROULETTE_DOZEN_ROW.position.x) * 3 / ROULETTE_DOZEN_ROW.size.x)))
 		return true
-	if Rect2(573, 810, 1457, 125).has_point(pixel):
+	if ROULETTE_OUTSIDE_ROW.has_point(pixel):
 		var bets := [ROL.low(), ROL.even(), ROL.red(), ROL.black(), ROL.odd(), ROL.high()]
-		_roul_add(bets[floori((pixel.x - 573) * 6 / 1457)])
+		_roul_add(bets[floori((pixel.x - ROULETTE_OUTSIDE_ROW.position.x) * 6 / ROULETTE_OUTSIDE_ROW.size.x)])
 		return true
 	return false
 

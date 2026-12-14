@@ -34,8 +34,12 @@ var _roll_t: float = 0.0
 var _flip_t: float = 0.0
 var _air_time: float = 0.0
 
-const WALK_SPEED: float = 5.4
-const DASH_SPEED: float = 9.2
+const WALK_SPEED: float = 1.65
+const DASH_SPEED: float = 4.5
+# Backward travel of planted feet, measured in world units per clip second.
+const WALK_CLIP_SPEED := 0.95
+const RUN_CLIP_SPEED := 2.0
+const RUN_GAIT_THRESHOLD := 2.1
 const GRAVITY: float = 22.0
 
 func _ready() -> void:
@@ -79,6 +83,7 @@ func _build_model() -> void:
 		_model.add_child(inst)
 		_anim = People.find_ap(inst)
 		_parkour_clips = preload("res://player_parkour.gd").install(inst, _anim)
+		_install_active_idle(inst)
 		People.play(_anim, "Idle")
 	else:
 		# Fallback silhouette if the model cannot be loaded.
@@ -92,6 +97,35 @@ func _build_model() -> void:
 		m.albedo_color = Color(0.12, 0.13, 0.2)
 		cap.material_override = m
 		_model.add_child(cap)
+
+func _install_active_idle(actor: Node3D) -> void:
+	if _anim == null or not _anim.has_animation("Idle"):
+		return
+	var rigs := actor.find_children("*", "Skeleton3D", true, false)
+	if rigs.is_empty():
+		return
+	var rig := rigs[0] as Skeleton3D
+	var idle := _anim.get_animation("Idle").duplicate() as Animation
+	var original_duration := idle.length
+	idle.length = 4.8
+	idle.loop_mode = Animation.LOOP_LINEAR
+	var glances := {"head_05": 11.0, "spine3_03": 5.0, "spine2_02": 2.5}
+	for track in range(idle.get_track_count()):
+		var path := idle.track_get_path(track)
+		var bone_name := path.get_subname(0) if path.get_subname_count() > 0 else &""
+		var bone := rig.find_bone(bone_name)
+		var glance := float(glances.get(String(bone_name), 0.0))
+		var add_glance := bone >= 0 and glance != 0.0 and idle.track_get_type(track) == Animation.TYPE_ROTATION_3D
+		for key in range(idle.track_get_key_count(track) - 1, -1, -1):
+			var phase := idle.track_get_key_time(track, key) / original_duration
+			idle.track_set_key_time(track, key, phase * idle.length)
+			if add_glance:
+				var axis := (rig.get_bone_global_rest(bone).basis.inverse() * Vector3.UP).normalized()
+				var pose: Quaternion = idle.track_get_key_value(track, key)
+				idle.track_set_key_value(track, key, pose * Quaternion(axis, deg_to_rad(glance) * sin(TAU * phase)))
+	var library := AnimationLibrary.new()
+	library.add_animation("ActiveIdle", idle)
+	_anim.add_animation_library("locomotion", library)
 
 func face_passage(heading: float) -> void:
 	yaw = heading
@@ -315,8 +349,12 @@ func _physics_process(delta: float) -> void:
 		_jump_queued = false
 		_update_anim(delta, wish, on_floor)
 		return
-	velocity.x = wish.x * speed * minf(1.0, iv.length() + 0.001)
-	velocity.z = wish.z * speed * minf(1.0, iv.length() + 0.001)
+	var target_velocity := Vector2(wish.x, wish.z) * speed
+	var planar_velocity := Vector2(velocity.x, velocity.z)
+	var acceleration := 15.0 if not target_velocity.is_zero_approx() else 22.0
+	planar_velocity = planar_velocity.move_toward(target_velocity, acceleration * delta) if on_floor else target_velocity
+	velocity.x = planar_velocity.x
+	velocity.z = planar_velocity.y
 	if on_floor:
 		_air_jumps = 0
 		_fall_peak = 0.0
@@ -369,8 +407,9 @@ func _update_anim(delta: float, wish: Vector3, on_floor: bool) -> void:
 		_model.rotation.x = lerpf(_model.rotation.x, pitch_t, clampf(delta * 8.0, 0.0, 1.0))
 	if _anim == null:
 		return
-	var hspeed: float = Vector2(velocity.x, velocity.z).length()
-	var want: String = "Idle"
+	var travelled := get_real_velocity()
+	var hspeed := Vector2(travelled.x, travelled.z).length()
+	var want := "locomotion/ActiveIdle" if _anim.has_animation("locomotion/ActiveIdle") else "Idle"
 	var spd: float = 1.0
 	if _climbing:
 		want = "parkour/WallClimb" if _parkour_clips else "Walk"
@@ -392,16 +431,19 @@ func _update_anim(delta: float, wish: Vector3, on_floor: bool) -> void:
 	elif not on_floor:
 		want = "Run"
 		spd = 0.35 if velocity.y < -2.5 else 0.8
-	elif hspeed > 3.4:
+	elif hspeed > RUN_GAIT_THRESHOLD:
 		want = "Run"
-		spd = clampf(hspeed / 5.6, 0.7, 1.6)
-	elif hspeed > 0.4:
+		spd = clampf(hspeed / RUN_CLIP_SPEED, 0.2, 2.5)
+	elif hspeed > 0.10:
 		want = "Walk"
-		spd = clampf(hspeed / 2.2, 0.6, 1.8)
+		spd = clampf(hspeed / WALK_CLIP_SPEED, 0.12, 2.5)
 	if want != _cur_clip:
 		_cur_clip = want
 		if want.begins_with("parkour/"):
 			_anim.play(want, 0.07)
+		elif want in ["Walk", "Run", "locomotion/ActiveIdle"] and on_floor and not _climbing and _anim.has_animation(want):
+			_anim.get_animation(want).loop_mode = Animation.LOOP_LINEAR
+			_anim.play(want, 0.16)
 		else:
 			People.play(_anim, want, want == "Roll")
 	_anim.speed_scale = spd
