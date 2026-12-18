@@ -73,7 +73,6 @@ func build(font: Font) -> void:
 	_forecourt()
 	_street_details()
 	_street_life()
-	_flush_batches()
 
 func _box(key: String, size: Vector3, pos: Vector3, yaw: float = 0.0, solid: bool = false) -> void:
 	if not _batches.has(key):
@@ -170,9 +169,8 @@ func _podium() -> void:
 		_box("gold", Vector3(0.13, 0.22, 6), Vector3(-12.1 + i * 1.35, 5.0, -1.8))
 	for x in [-11.5, 11.5]:
 		_box("gold", Vector3(0.45, 5.2, 0.45), Vector3(x, 2.6, -4.0), 0, true)
-	_sign("CASINO  NEON PEARL", Vector3(0, 8.5, -0.5), 128, Color(1, 0.75, 0.38))
-	_sign("HOTEL  /  CASINO  /  NEON CIRCLE", Vector3(0, 6.65, -0.5), 37, Color(0.65, 0.85, 0.9))
-	_sign("CASINO ENTRANCE", Vector3(0, 4.35, -0.3), 34, Color(0.55, 0.95, 1.0))
+	_sign("NEON PEARL", Vector3(0, 8.32, -4.85), 128, Color(1, 0.75, 0.38))
+	_sign("HOTEL  /  CASINO  /  NEON CIRCLE", Vector3(0, 6.65, -4.95), 37, Color(0.65, 0.85, 0.9))
 	for x in [-3.2, 3.2]:
 		_box("gold", Vector3(0.22, 4.1, 0.4), Vector3(x, 2.05, 0.1))
 		_box("warm", Vector3(0.08, 3.8, 0.12), Vector3(x, 2.05, -0.15))
@@ -252,9 +250,12 @@ func _forecourt() -> void:
 	for x in [-3.8, 3.8]:
 		_box("stone", Vector3(0.23, 0.15, 8.4), Vector3(x, 0.13, -5))
 	for x in [-8.0, 8.0]:
-		var z: float = -5.0 if x > 0 else -7.0 # leave the clinic's rear corner clear
+		var z: float = -5.0 if x > 0 else -7.0
 		_box("stone", Vector3(3.4, 0.7, 1.5), Vector3(x, 0.35, z), 0, true)
-		_box("leaf", Vector3(3.0, 0.6, 1.1), Vector3(x, 0.9, z))
+		if x < 0:
+			_box("leaf", Vector3(3.0, 0.6, 1.1), Vector3(x, 0.9, z))
+		else:
+			_box("wet", Vector3(3.18, 0.08, 1.3), Vector3(x, 0.79, z))
 		_box("gold", Vector3(3.5, 0.12, 1.6), Vector3(x, 0.72, z))
 	for x in [-4.4, 4.4]:
 		for z in [-3.0, -6.0]:

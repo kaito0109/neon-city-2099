@@ -9,7 +9,7 @@ static var _cache: Dictionary = {}
 
 static func load_model(glb_path: String, tres_override: String = "") -> Node3D:
 	var inst: Node3D = null
-	if ResourceLoader.exists(glb_path):
+	if (not OS.has_feature("editor") or FileAccess.file_exists(glb_path)) and ResourceLoader.exists(glb_path):
 		var ps: PackedScene = load(glb_path) as PackedScene
 		if ps != null:
 			inst = ps.instantiate() as Node3D
@@ -37,7 +37,7 @@ static func load_model(glb_path: String, tres_override: String = "") -> Node3D:
 ## over the GitHub push body limit (~3 MB per file is proven safe).
 static func load_model_parts(glb_path: String, part_paths: Array) -> Node3D:
 	var inst: Node3D = null
-	if ResourceLoader.exists(glb_path):
+	if (not OS.has_feature("editor") or FileAccess.file_exists(glb_path)) and ResourceLoader.exists(glb_path):
 		var ps: PackedScene = load(glb_path) as PackedScene
 		if ps != null:
 			inst = ps.instantiate() as Node3D
@@ -149,7 +149,7 @@ static func _repair_materials(n: Node) -> void:
 						felt.albedo_texture = TextureLoader.load_tex(
 							"res://assets/textures/roulette_layout.jpg", "res://assets/texture_data/roulette_layout.tres")
 						mi.set_surface_override_material(i, felt)
-					if sm.emission_enabled:
+					if sm.emission_enabled and (not sm.resource_name.begins_with("Pearl_") or sm.resource_name == "Pearl_amber"):
 						var nm := StandardMaterial3D.new()
 						nm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 						nm.albedo_color = sm.emission

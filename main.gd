@@ -63,7 +63,7 @@ var _chip: Node3D
 var _gate_ring: MeshInstance3D
 
 const CLINIC_POS := Vector3(38, 0.6, 20)  # v4: clinic east of the plaza
-const SPAWN_POS := Vector3(0, 0.6, 48)    # v4: plaza south, facing the megabuilding
+const SPAWN_POS := Vector3(14, 0.6, 18.05)  # Pearl Boulevard
 
 func _ready() -> void:
 	add_to_group("main")
@@ -78,6 +78,7 @@ func _ready() -> void:
 	player = PlayerScript.new()
 	player.position = SPAWN_POS
 	add_child(player)
+	player.face_passage(-1.98, -0.045)
 	player.call("make_camera_current")
 	_spawn_cars()
 	_spawn_npcs()
@@ -290,7 +291,7 @@ func _spawn_cars() -> void:
 	var parked_spots: Array = [
 		[Vector3(153, 0.55, 30), PI], [Vector3(-153, 0.55, -40), 0.0],
 		[Vector3(-150, 0.55, 142), -0.89], [Vector3(4.5, 0.55, 126), 0.0],
-		[Vector3(-80, 0.55, 57), PI * 0.5],
+		[Vector3(16, 0.55, 23.75), PI * 0.5],
 	]
 	# v3 (P1): the first parked car and one traffic colour are the
 	# Cyberpunk-yellow fingerprint; the rest stay varied but muted.

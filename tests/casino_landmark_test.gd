@@ -37,6 +37,10 @@ func _run() -> void:
 		quit(1)
 		return
 	landmark.set_process(false)
+	var street: Node3D = main.city.get_node("PearlBoulevard")
+	_ok(street.train != null and street.train.position.y > 12, "Blender train on viaduct")
+	_ok(_ray(Vector3(28,1,17),Vector3(28,1,32)).is_empty(), "pedestrian crossing clear to hotel")
+	_ok(_ray(Vector3(9,1,22),Vector3(39,1,22)).is_empty(), "street center clear")
 	_ok(landmark.get_node("PearlHalo").position.y > 70, "halo is a skyline landmark")
 	var batch_count: int = 0
 	var instance_count: int = 0
@@ -112,6 +116,11 @@ func _run() -> void:
 		_ok(main.in_shop == -1, "outdoor arrival does not re-enter")
 	if "--shots" in OS.get_cmdline_user_args():
 		main.hud.visible = false
+		main.player.global_position = main.SPAWN_POS
+		main.player.face_passage(-1.98, -0.045)
+		await _wait_frames(6)
+		await RenderingServer.frame_post_draw
+		root.get_texture().get_image().save_png("/tmp/pearl-player.png")
 		main.player.visible = false
 		var cam := Camera3D.new()
 		cam.far = 550
@@ -121,19 +130,19 @@ func _run() -> void:
 		DirAccess.make_dir_recursive_absolute("/tmp/neon-landmark-shots")
 		var views: Array = [
 			["skyline", Vector3(-32, 36, -45), Vector3(28, 43, 50)],
-			["street", Vector3(5, 4.2, 10), Vector3(28, 12, 40)],
+			["street", Vector3(9, 2.1, 16.8), Vector3(28, 4.2, 25)],
 			["entrance", Vector3(28, 2.0, 23), Vector3(28, 3.0, 35)],
 			["side", Vector3(-12, 16, 60), Vector3(28, 24, 52)]]
 		for view in views:
 			cam.position = view[1]
 			cam.look_at(view[2])
 			landmark.update_doors(Vector3(28, 1, 31), 1.0)
-			await _wait_frames(12)
+			await _wait_frames(6)
 			await RenderingServer.frame_post_draw
 			var path: String = "/tmp/neon-landmark-shots/" + view[0] + ".png"
 			root.get_texture().get_image().save_png(path)
 			print("SHOT ", path)
 	main.queue_free()
-	await _wait_frames(2)
+	await _wait_frames(6)
 	print("CASINO_LANDMARK_DONE fails=", fails)
 	quit(1 if fails else 0)

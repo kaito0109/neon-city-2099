@@ -1293,7 +1293,7 @@ func _build_lamps_v4() -> void:
 				Vector3(pp.x, gy2 + 5.3, pp.y) + inw * 0.85))
 			pool_xf.append(Transform3D(Basis.IDENTITY,
 				Vector3(pp.x, gy2 + 0.14, pp.y) + inw * 1.6))
-	for pp in [Vector2(19, 19), Vector2(-19, 19), Vector2(19, -19), Vector2(-19, -19)]:
+	for pp in [Vector2(32, 17.15), Vector2(-19, 19), Vector2(19, -19), Vector2(-19, -19)]:
 		var gy3: float = _terrain_height(pp.x, pp.y)
 		pole_xf.append(Transform3D(Basis.from_scale(Vector3(1, 5.4, 1)),
 			Vector3(pp.x, gy3 + 2.7, pp.y)))
@@ -2778,7 +2778,11 @@ func _build_casino() -> void:
 	var exterior := CasinoExterior.new()
 	exterior.position = Vector3(CASINO_DOOR.x, gy, CASINO_DOOR.y - 2.1)
 	add_child(exterior)
+	var boulevard := preload("res://casino/boulevard.gd").new()
+	add_child(boulevard)
 	exterior.build(_font)
+	boulevard.build(exterior)
+	exterior._flush_batches()
 	# --- interior shell: floor / ceiling / walls (88 x 58, h 8) ---
 	_box(self, Vector3(88.0, 0.3, 58.0), L.call(0, -0.15, 0), carpet_mat, true)
 	_box(self, Vector3(64.0, 0.06, 30.0), L.call(-4, 0.03, 0), pit_mat)  # pit inlay

@@ -127,7 +127,9 @@ func _install_active_idle(actor: Node3D) -> void:
 	library.add_animation("ActiveIdle", idle)
 	_anim.add_animation_library("locomotion", library)
 
-func face_passage(heading: float) -> void:
+func face_passage(heading: float, elevation: float = pitch) -> void:
+	pitch = elevation
+	_pitch_t = elevation
 	yaw = heading
 	_yaw_t = heading
 	_model_yaw = heading + PI
